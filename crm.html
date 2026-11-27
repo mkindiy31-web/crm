@@ -755,61 +755,94 @@
   .pl-bar.bad > i { background: #c05050; }
 
   /* ── шкала місяця ── */
-  .pl-hero { display: grid; grid-template-columns: 210px 1fr 200px; gap: 20px; align-items: start;
-             background: var(--card-bg); border: 1px solid var(--border); padding: 20px; margin-bottom: 20px; }
+  .pl-hero { display: grid; grid-template-columns: 220px 1fr 210px; gap: 24px; align-items: start;
+             background: var(--card-bg); border: 1px solid var(--border); border-radius: 10px;
+             padding: 22px 24px; margin-bottom: 20px; position: relative; overflow: hidden; }
+  /* Ледь помітне світло з-під кільця — щоб блок не був пласкою коробкою. */
+  .pl-hero::before { content: ''; position: absolute; top: -90px; left: -70px;
+                     width: 300px; height: 300px; border-radius: 50%; pointer-events: none;
+                     background: radial-gradient(circle, rgba(130,130,170,0.13), transparent 68%); }
 
-  .pl-ring-box { text-align: center; }
-  .pl-ring { width: 160px; height: 160px; transform: rotate(-90deg); display: block; margin: 0 auto; }
-  .pl-ring-bg { fill: none; stroke: rgba(128,128,150,0.18); stroke-width: 10; }
-  .pl-ring-fg { fill: none; stroke: var(--accent-b); stroke-width: 10; stroke-linecap: round;
-                transition: stroke-dashoffset 1.1s cubic-bezier(.22,1,.36,1); }
+  .pl-ring-box { text-align: center; position: relative; }
+  .pl-ring-wrap { position: relative; width: 168px; margin: 0 auto; }
+  .pl-ring { width: 168px; height: 168px; transform: rotate(-90deg); display: block; }
+  .pl-ring-bg { fill: none; stroke: rgba(128,128,150,0.16); stroke-width: 9; }
+  .pl-ring-fg { fill: none; stroke: url(#plGrad); stroke-width: 9; stroke-linecap: round;
+                transition: stroke-dashoffset 1.2s cubic-bezier(.22,1,.36,1); }
+  /* Без прапорця стану дуга йде градієнтом — кінець світліший за початок, тож
+     видно, куди вона росте. Коли стан названий (відстає / не дотягує / готово),
+     колір важливіший за красу, і суцільний тон перебиває градієнт. */
+  .pl-g1 { stop-color: #8f8fb4; } .pl-g2 { stop-color: #d6d6ee; }
   .pl-ring-fg.ok   { stroke: #50a870; }
   .pl-ring-fg.warn { stroke: #c9a227; }
   .pl-ring-fg.bad  { stroke: #c05050; }
-  .pl-ring-box { position: relative; }
-  .pl-ring-mid { position: absolute; top: 58px; left: 0; right: 0; pointer-events: none; }
-  .pl-ring-pct { font-size: 34px; font-weight: 800; color: var(--accent-b); line-height: 1;
-                 font-variant-numeric: tabular-nums; }
-  .pl-ring-pct span { font-size: 16px; font-weight: 700; margin-left: 1px; }
-  .pl-ring-cap { font-size: 10px; letter-spacing: .08em; text-transform: uppercase;
-                 color: var(--text-m); margin-top: 5px; }
-  .pl-ring-sub { font-size: 11px; color: var(--text-s); margin-top: 10px; line-height: 1.5; }
+  .pl-ring-fg.pl-full { filter: drop-shadow(0 0 6px rgba(80,168,112,.55)); }
+  /* Риска «мало б бути на сьогодні». Пунктир, щоб не сперечалася з дугою. */
+  .pl-ring-pace { stroke: var(--text-s); stroke-width: 2; stroke-dasharray: 3 2; opacity: .85; }
 
-  .pl-lines { display: flex; flex-direction: column; gap: 13px; }
+  .pl-ring-mid { position: absolute; inset: 0; display: flex; align-items: center;
+                 justify-content: center; pointer-events: none; }
+  .pl-ring-pct { font-size: 40px; font-weight: 800; color: var(--accent-b); line-height: 1;
+                 font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
+  .pl-ring-pct span { font-size: 17px; font-weight: 700; margin-left: 1px; color: var(--text-s); }
+  .pl-ring-cap { font-size: 12px; font-weight: 700; color: var(--text); margin-top: 12px; }
+  .pl-ring-sub { font-size: 11px; color: var(--text-s); margin-top: 4px; line-height: 1.5; }
+  .pl-pace { display: inline-block; margin-top: 9px; padding: 3px 9px; border-radius: 99px;
+             font-size: 10px; font-weight: 700; letter-spacing: .02em; }
+  .pl-pace-ok  { color: #50a870; background: rgba(80,168,112,.12); }
+  .pl-pace-bad { color: #c05050; background: rgba(192,80,80,.12); }
+
+  .pl-lines { display: flex; flex-direction: column; gap: 14px; }
+  .pl-line { transition: opacity .2s; }
+  .pl-line-done { opacity: .62; }
   .pl-line-top { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
   .pl-line-title { font-size: 13px; color: var(--text); }
   .pl-line-title i { font-style: normal; font-size: 10px; color: var(--text-m); }
+  .pl-line-title em { font-style: normal; font-size: 9px; font-weight: 700; letter-spacing: .06em;
+                      text-transform: uppercase; color: var(--text-m);
+                      border: 1px solid var(--border-s); border-radius: 3px; padding: 1px 4px;
+                      margin-right: 5px; vertical-align: 1px; }
   .pl-line-num { font-size: 13px; font-weight: 700; color: var(--accent-b); white-space: nowrap;
                  font-variant-numeric: tabular-nums; }
   .pl-line-num b { font-weight: 400; color: var(--text-m); }
-  .pl-line .pl-bar { margin-top: 6px; }
-  .pl-line-left { font-size: 10px; color: var(--text-m); margin-top: 4px; }
+  .pl-line .pl-bar { margin-top: 7px; height: 7px; }
+  .pl-line-left { font-size: 10px; color: var(--text-m); margin-top: 5px; }
 
   .pl-side { display: flex; flex-direction: column; gap: 12px; }
-  .pl-side-card { background: var(--bg2); border: 1px solid var(--border); padding: 12px 14px; }
+  .pl-side-card { background: var(--bg2); border: 1px solid var(--border); border-radius: 8px;
+                  padding: 13px 15px; }
   .pl-side-label { font-size: 10px; letter-spacing: .1em; text-transform: uppercase;
                    color: var(--text-m); font-weight: 700; }
-  .pl-side-value { font-size: 24px; font-weight: 800; color: var(--accent-b); margin-top: 4px;
-                   line-height: 1; font-variant-numeric: tabular-nums; }
+  .pl-side-value { font-size: 26px; font-weight: 800; color: var(--accent-b); margin-top: 5px;
+                   line-height: 1; font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
   .pl-side-value span { font-size: 13px; font-weight: 400; color: var(--text-m); margin-left: 4px; }
-  .pl-side-note { font-size: 10px; color: var(--text-m); margin-top: 6px; }
+  .pl-side-note { font-size: 10px; color: var(--text-m); margin-top: 7px; }
   .pl-side-note.pl-late { color: #c05050; font-weight: 700; }
 
   .pl-board { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; align-items: start; }
   .pl-col[data-col="ideas"] { background: rgba(176,176,196,0.04); }
   .pl-task.pl-idea { border-left: 3px solid #c9a227; cursor: pointer; }
   .pl-task.pl-has-idea { border-left: 3px solid #c9a227; }
-  .pl-col { background: var(--bg2); border: 1px solid var(--border); min-height: 180px; display: flex; flex-direction: column; }
-  .pl-col-head { padding: 10px 14px; border-bottom: 1px solid var(--border); font-size: 11px;
+  .pl-col { background: var(--bg2); border: 1px solid var(--border); border-radius: 10px;
+            min-height: 180px; display: flex; flex-direction: column; overflow: hidden; }
+  .pl-col-head { padding: 11px 14px; border-bottom: 1px solid var(--border); font-size: 11px;
                  text-transform: uppercase; letter-spacing: .08em; font-weight: 700; color: var(--text-s);
                  display: flex; justify-content: space-between; gap: 8px; }
+  /* Лічильник у шапці колонки — кружечком, щоб читався як число, а не як
+     хвіст заголовка. */
+  .pl-col-head span:last-child { background: rgba(128,128,150,.16); border-radius: 99px;
+                                 padding: 0 7px; min-width: 20px; text-align: center; color: var(--text); }
   .pl-col-body { padding: 10px; display: flex; flex-direction: column; gap: 8px; flex: 1; }
   .pl-col.pl-over { outline: 1px dashed var(--accent); outline-offset: -3px; background: var(--card-hover); }
 
-  .pl-task { background: var(--card-bg); border: 1px solid var(--border); padding: 10px 12px;
+  .pl-task { background: var(--card-bg); border: 1px solid var(--border); border-radius: 7px;
+             padding: 10px 12px;
              font-size: 13px; color: var(--text); cursor: grab; touch-action: none; user-select: none;
-             display: flex; align-items: flex-start; gap: 8px; }
-  .pl-task:active { cursor: grabbing; }
+             display: flex; align-items: flex-start; gap: 8px;
+             transition: transform .12s, border-color .12s, box-shadow .12s; }
+  .pl-task:hover { border-color: var(--border-s); transform: translateY(-1px);
+                   box-shadow: 0 2px 10px rgba(0,0,0,.18); }
+  .pl-task:active { cursor: grabbing; transform: none; }
   .pl-task.pl-done { color: var(--text-m); text-decoration: line-through; }
   .pl-task.pl-overdue { border-left: 3px solid #c05050; }
   .pl-task.pl-custom { border-left: 3px solid var(--text-m); }
@@ -847,10 +880,10 @@
   @media (max-width: 860px) {
     .pl-wrap { padding: 14px 12px 90px; }
     .pl-board { grid-template-columns: 1fr; }
-    .pl-hero { grid-template-columns: 1fr; gap: 16px; padding: 16px 14px; }
-    .pl-ring { width: 136px; height: 136px; }
-    .pl-ring-mid { top: 46px; }
-    .pl-ring-pct { font-size: 29px; }
+    .pl-hero { grid-template-columns: 1fr; gap: 18px; padding: 18px 14px; }
+    .pl-ring-wrap, .pl-ring { width: 148px; }
+    .pl-ring { height: 148px; }
+    .pl-ring-pct { font-size: 34px; }
     .pl-side { flex-direction: row; }
     .pl-side-card { flex: 1; }
     .pl-col { min-height: 0; }
@@ -6332,36 +6365,59 @@ function plIdeasColumnHtml(d, readOnly) {
 function plHeroHtml(d) {
   const m = d.month, w = d.week, o = m.overall;
   const R = 54, C = 2 * Math.PI * R;
-  const tone = plBarClass(o.pct);
+  // Колір кільця залежить не від голого відсотка, а від того, чи встигаєш:
+  // 40% на початку місяця — це нормально, 40% наприкінці — ні.
+  const tone = plBarClass(o.pct, o.expectedPct);
   const todayTotal = d.board.today.length + d.board.done.filter(t => plIsToday(t)).length;
   const todayDone = d.board.done.filter(t => plIsToday(t)).length;
 
   const lines = m.lines.map(l => `
-    <div class="pl-line">
+    <div class="pl-line${l.quota && l.done >= l.quota ? ' pl-line-done' : ''}">
       <div class="pl-line-top">
-        <span class="pl-line-title">${escHtml(l.title)}${l.retired ? ' <i>знято з плану</i>' : ''}</span>
+        <span class="pl-line-title">${l.kind === 'crm' ? '<em>з CRM</em> ' : ''}${escHtml(l.title)}${l.retired ? ' <i>знято з плану</i>' : ''}</span>
         <span class="pl-line-num">${l.done} <b>/ ${l.quota}</b></span>
       </div>
       <div class="pl-bar ${plBarClass(l.pct)}"><i style="width:0%" data-w="${l.pct}"></i></div>
       <div class="pl-line-left">${l.quota === 0 ? 'цього місяця норми немає'
-        : l.left ? `ще ${l.left}` : 'готово'}</div>
+        : l.left ? `ще ${l.left}` : '✓ закрито'}</div>
     </div>`).join('');
+
+  // Риска «мало б бути на сьогодні» на самому кільці. Кут рахуємо тут, бо
+  // кільце повернуте на −90°: нуль має бути вгорі, а не праворуч.
+  const paceAngle = (o.expectedPct / 100) * 360;
+  const ahead = o.pct >= o.expectedPct;
 
   return `
     <div class="pl-hero">
       <div class="pl-ring-box">
-        <svg class="pl-ring" viewBox="0 0 128 128" aria-hidden="true">
-          <circle class="pl-ring-bg" cx="64" cy="64" r="${R}"></circle>
-          <circle class="pl-ring-fg ${tone}" cx="64" cy="64" r="${R}"
-                  stroke-dasharray="${C.toFixed(1)}"
-                  stroke-dashoffset="${C.toFixed(1)}"
-                  data-c="${C.toFixed(1)}" data-pct="${o.pct}"></circle>
-        </svg>
-        <div class="pl-ring-mid">
-          <div class="pl-ring-pct" data-count="${o.pct}">0<span>%</span></div>
-          <div class="pl-ring-cap">плану за ${plMonthName(m.key)}</div>
+        <div class="pl-ring-wrap">
+          <svg class="pl-ring" viewBox="0 0 128 128" aria-hidden="true">
+            <defs>
+              <linearGradient id="plGrad" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%"   class="pl-g1"></stop>
+                <stop offset="100%" class="pl-g2"></stop>
+              </linearGradient>
+            </defs>
+            <circle class="pl-ring-bg" cx="64" cy="64" r="${R}"></circle>
+            <circle class="pl-ring-fg ${tone}${o.pct >= 100 ? ' pl-full' : ''}" cx="64" cy="64" r="${R}"
+                    stroke-dasharray="${C.toFixed(1)}"
+                    stroke-dashoffset="${C.toFixed(1)}"
+                    data-c="${C.toFixed(1)}" data-pct="${o.pct}"></circle>
+            ${o.expectedPct > 0 && o.expectedPct < 100 ? `
+              <line class="pl-ring-pace" x1="${(64 + (R - 9) * Math.cos(paceAngle * Math.PI / 180)).toFixed(1)}"
+                    y1="${(64 + (R - 9) * Math.sin(paceAngle * Math.PI / 180)).toFixed(1)}"
+                    x2="${(64 + (R + 9) * Math.cos(paceAngle * Math.PI / 180)).toFixed(1)}"
+                    y2="${(64 + (R + 9) * Math.sin(paceAngle * Math.PI / 180)).toFixed(1)}"></line>` : ''}
+          </svg>
+          <div class="pl-ring-mid">
+            <div class="pl-ring-pct" data-count="${o.pct}">0<span>%</span></div>
+          </div>
         </div>
+        <div class="pl-ring-cap">План за ${plMonthName(m.key)}</div>
         <div class="pl-ring-sub">${o.linesDone} з ${o.linesTotal} пунктів закрито${o.left ? ` · ще ${o.left} ${plUnitWord(o.left)}` : ''}</div>
+        ${o.expectedPct > 0 ? `<div class="pl-pace ${ahead ? 'pl-pace-ok' : 'pl-pace-bad'}">
+          ${ahead ? '▲ у графіку' : '▼ відстаєш'} · на сьогодні мало б бути ${o.expectedPct}%
+        </div>` : ''}
       </div>
 
       <div class="pl-lines">${lines}</div>
@@ -6372,13 +6428,13 @@ function plHeroHtml(d) {
           <div class="pl-side-value">${w.done}<span>/ ${w.total}</span></div>
           <div class="pl-bar ${plBarClass(w.pct)}"><i style="width:0%" data-w="${w.pct}"></i></div>
           <div class="pl-side-note${w.overdue ? ' pl-late' : ''}">${
-            w.overdue ? `прострочено: ${w.overdue}` : w.total ? 'усе за графіком' : 'задач немає'}</div>
+            w.overdue ? `⚠ прострочено: ${w.overdue}` : w.total ? 'усе за графіком' : 'задач немає'}</div>
         </div>
         <div class="pl-side-card">
           <div class="pl-side-label">Сьогодні</div>
           <div class="pl-side-value">${todayDone}<span>/ ${todayTotal}</span></div>
           <div class="pl-bar ${plBarClass(pctOf(todayDone, todayTotal))}"><i style="width:0%" data-w="${pctOf(todayDone, todayTotal)}"></i></div>
-          <div class="pl-side-note">${todayTotal ? (todayTotal - todayDone ? `лишилось ${todayTotal - todayDone}` : 'день закрито 👌') : 'на сьогодні порожньо'}</div>
+          <div class="pl-side-note">${todayTotal ? (todayTotal - todayDone ? `лишилось ${todayTotal - todayDone}` : '✓ день закрито') : 'на сьогодні порожньо'}</div>
         </div>
       </div>
     </div>`;

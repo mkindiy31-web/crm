@@ -56,13 +56,21 @@ async function getActions(pool, { includeInactive = false } = {}) {
 
 // ───────────────────────────── розкладка норм ─────────────────────────────
 
-// Тижнева норма по робочих днях. Залишок від ділення не губиться і не
-// розмазується «як вийде»: зайві картки лягають на перші дні тижня, поки
-// людина ще не втомилася. 7 постів на 5 днів дають 2,2,1,1,1.
+// Норма по робочих днях. Залишок від ділення не губиться і не збивається в
+// купу на початку: кожен день бере свою частку наростаючим підсумком, тож
+// навантаження рівне по всьому періоду. 7 постів на 5 днів дають 1,2,1,2,1.
+//
+// Важливо саме для місячних норм: при 20 картках на 21 робочий день
+// складання залишку в початок лишало порожнім останній день місяця, і план
+// ніби закінчувався достроково. Тепер вільний день випадає всередині.
 function spreadOverDays(quota, dayCount) {
-  const base = Math.floor(quota / dayCount);
-  const extra = quota % dayCount;
-  return Array.from({ length: dayCount }, (_, i) => base + (i < extra ? 1 : 0));
+  let prev = 0;
+  return Array.from({ length: dayCount }, (_, i) => {
+    const upto = Math.round((quota * (i + 1)) / dayCount);
+    const n = upto - prev;
+    prev = upto;
+    return n;
+  });
 }
 
 // ───────────────────────────── генерація дошки ─────────────────────────────
@@ -407,6 +415,16 @@ async function managerView(pool, userId) {
   );
   const byAction = new Map(monthDone.map(r => [r.action_id, r]));
 
+  // Темп: скільки карток місяця вже мали бути закриті за датою. Знаменник той
+  // самий, що й у шкали, тож риска «мало б бути» і сама шкала міряні одним.
+  const { rows: pace } = await pool.query(
+    `SELECT count(*)::int AS total,
+            count(*) FILTER (WHERE plan_date <= $3::date)::int AS due
+     FROM plan_tasks
+     WHERE user_id = $1 AND month_key = $2 AND NOT custom`,
+    [userId, cal.month_key, cal.today]
+  );
+
   const { rows: upcoming } = await pool.query(
     `SELECT count(*)::int AS n FROM plan_tasks
      WHERE user_id = $1 AND month_key = $2 AND NOT custom
@@ -502,6 +520,10 @@ async function managerView(pool, userId) {
         linesDone: counted.filter(l => l.done >= l.quota).length,
         linesTotal: counted.length,
         left: counted.reduce((s, l) => s + l.left, 0),
+        // Де менеджер мав би бути на сьогодні: яка частка місячних карток уже
+        // мала бути закрита за датою. Показується рискою на кільці — без неї
+        // «40%» нічого не каже, бо 40% 5-го числа і 40% 28-го це різні речі.
+        expectedPct: pct(pace[0].due, pace[0].total),
       },
     },
   };
