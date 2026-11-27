@@ -425,6 +425,18 @@ async function managerView(pool, userId) {
     [userId, cal.month_key, cal.today]
   );
 
+  // Який сьогодні робочий день місяця і скільки їх усього. Потрібне, щоб
+  // планер говорив датою, а не самим відсотком: «20-й робочий день із 21»
+  // пояснює, звідки взялося «мало б бути 95%», краще за будь-яку шкалу.
+  const { rows: dayInfo } = await pool.query(
+    `SELECT count(*) FILTER (WHERE d <= $3::date)::int AS idx,
+            count(*)::int AS total,
+            EXTRACT(ISODOW FROM $3::date)::int = ANY($4::int[]) AS is_work_day
+     FROM generate_series($1::date, $2::date, interval '1 day') d
+     WHERE EXTRACT(ISODOW FROM d)::int = ANY($4::int[])`,
+    [cal.month_start, cal.month_end, cal.today, settings.work_days]
+  );
+
   const { rows: upcoming } = await pool.query(
     `SELECT count(*)::int AS n FROM plan_tasks
      WHERE user_id = $1 AND month_key = $2 AND NOT custom
@@ -510,6 +522,16 @@ async function managerView(pool, userId) {
     },
     month: {
       key: cal.month_key,
+      // Сьогоднішня дата очима плану: число, який це робочий день місяця і
+      // чи робочий він узагалі. Планер має говорити календарем, а не лише
+      // відсотком.
+      today: {
+        label: cal.today_label,
+        iso: cal.today_iso,
+        workDayIndex: dayInfo[0].idx,
+        workDaysTotal: dayInfo[0].total,
+        isWorkDay: dayInfo[0].is_work_day,
+      },
       actions: monthActions,
       clients: { ...clientsLine, pct: pct(clients, clientsLine.quota) },
       deals: { ...dealsLine, pct: pct(deals, dealsLine.quota) },

@@ -791,6 +791,7 @@
              font-size: 10px; font-weight: 700; letter-spacing: .02em; }
   .pl-pace-ok  { color: #50a870; background: rgba(80,168,112,.12); }
   .pl-pace-bad { color: #c05050; background: rgba(192,80,80,.12); }
+  .pl-today { font-size: 10px; color: var(--text-m); margin-top: 8px; line-height: 1.5; }
 
   .pl-lines { display: flex; flex-direction: column; gap: 14px; }
   .pl-line { transition: opacity .2s; }
@@ -6416,8 +6417,11 @@ function plHeroHtml(d) {
         <div class="pl-ring-cap">План за ${plMonthName(m.key)}</div>
         <div class="pl-ring-sub">${o.linesDone} з ${o.linesTotal} пунктів закрито${o.left ? ` · ще ${o.left} ${plUnitWord(o.left)}` : ''}</div>
         ${o.expectedPct > 0 ? `<div class="pl-pace ${ahead ? 'pl-pace-ok' : 'pl-pace-bad'}">
-          ${ahead ? '▲ у графіку' : '▼ відстаєш'} · на сьогодні мало б бути ${o.expectedPct}%
+          ${ahead
+            ? `▲ у графіку${o.pct > o.expectedPct ? ` · +${o.pct - o.expectedPct} до плану` : ''}`
+            : `▼ відстаєш на ${o.expectedPct - o.pct} ${plPointWord(o.expectedPct - o.pct)}`}
         </div>` : ''}
+        ${plTodayLineHtml(m)}
       </div>
 
       <div class="pl-lines">${lines}</div>
@@ -6440,6 +6444,36 @@ function plHeroHtml(d) {
     </div>`;
 }
 
+// Рядок, який прив'язує шкалу до календаря. Сам по собі відсоток нічого не
+// каже — «50%» наприкінці місяця і на початку означають протилежне, тож поруч
+// має стояти сьогоднішня дата й те, котрий це робочий день.
+function plTodayLineHtml(m) {
+  const t = m.today;
+  if (!t) return '';
+  const day = parseInt(String(t.iso).slice(8, 10), 10);
+  const date = `${day} ${PL_MONTHS_GEN[parseInt(String(t.iso).slice(5, 7), 10) - 1] || ''}`;
+  const pace = t.isWorkDay
+    ? `${t.workDayIndex}-й робочий день із ${t.workDaysTotal}`
+    : `вихідний · минуло ${t.workDayIndex} ${plDayWord(t.workDayIndex)} із ${t.workDaysTotal}`;
+  const left = Math.max(0, t.workDaysTotal - t.workDayIndex);
+  return `<div class="pl-today">Сьогодні ${date} · ${pace}${
+    left ? ` · лишилось ${left} ${plDayWord(left)}` : ' · останній день місяця'}</div>`;
+}
+
+function plPointWord(n) {
+  const d10 = n % 10, d100 = n % 100;
+  if (d10 === 1 && d100 !== 11) return 'пункт';
+  if (d10 >= 2 && d10 <= 4 && (d100 < 12 || d100 > 14)) return 'пункти';
+  return 'пунктів';
+}
+
+function plDayWord(n) {
+  const d10 = n % 10, d100 = n % 100;
+  if (d10 === 1 && d100 !== 11) return 'робочий день';
+  if (d10 >= 2 && d10 <= 4 && (d100 < 12 || d100 > 14)) return 'робочі дні';
+  return 'робочих днів';
+}
+
 function pctOf(done, total) { return total ? Math.min(100, Math.round(done / total * 100)) : 0; }
 
 function plIsToday(t) {
@@ -6455,6 +6489,9 @@ function plUnitWord(n) {
 
 const PL_MONTHS = ['січень', 'лютий', 'березень', 'квітень', 'травень', 'червень',
                    'липень', 'серпень', 'вересень', 'жовтень', 'листопад', 'грудень'];
+// Родовий відмінок — для дати: «27 листопада», а не «27 листопад».
+const PL_MONTHS_GEN = ['січня', 'лютого', 'березня', 'квітня', 'травня', 'червня',
+                       'липня', 'серпня', 'вересня', 'жовтня', 'листопада', 'грудня'];
 function plMonthName(key) {
   const m = parseInt(String(key).slice(5, 7), 10);
   return PL_MONTHS[m - 1] || key;
