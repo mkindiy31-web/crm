@@ -35,37 +35,6 @@ async function calendarNow(pool) {
   return rows[0];
 }
 
-// Робочі дні місяця — скільки разів тижнева норма встигне спрацювати. Потрібне
-// для чесного знаменника в блоці «Місяць»: 5 постів на тиждень при 21 робочому
-// дні — це 21 пост за місяць, а не 20 і не 25.
-async function workDayCount(pool, monthStart, monthEnd, workDays) {
-  const { rows } = await pool.query(
-    `SELECT count(*)::int AS n
-     FROM generate_series($1::date, $2::date, interval '1 day') d
-     WHERE EXTRACT(ISODOW FROM d)::int = ANY($3::int[])`,
-    [monthStart, monthEnd, workDays]
-  );
-  return rows[0].n;
-}
-
-// Від якого дня місяця рахувати план. Зазвичай це перше число, але в місяць,
-// коли планер щойно ввімкнули (або коли менеджер щойно вийшов на роботу),
-// задач за перші тижні просто не існує. Якщо рахувати від першого числа,
-// виходить, що всі відстають на 90% у перший же день — цифра, якій ніхто не
-// повірить і яку нема як відпрацювати.
-async function monthStartForPlan(pool, cal, userIds) {
-  const { rows } = await pool.query(
-    `SELECT min(plan_date)::date AS first
-     FROM plan_tasks
-     WHERE month_key = $1 AND NOT custom
-       ${userIds ? 'AND user_id = ANY($2::int[])' : ''}`,
-    userIds ? [cal.month_key, userIds] : [cal.month_key]
-  );
-  const first = rows[0] && rows[0].first;
-  if (!first) return cal.month_start;
-  return new Date(first) > new Date(cal.month_start) ? first : cal.month_start;
-}
-
 // ───────────────────────────── налаштування ─────────────────────────────
 
 async function getSettings(pool) {
@@ -96,21 +65,21 @@ function spreadOverDays(quota, dayCount) {
   return Array.from({ length: dayCount }, (_, i) => base + (i < extra ? 1 : 0));
 }
 
-// Скільки карток однієї дії має бути в місяці. Тижнева норма перераховується
-// через робочі дні, місячна береться як є.
-function monthlyQuota(action, workDaysInMonth, workDaysInWeek) {
-  if (action.period === 'month') return action.quota;
-  return Math.round((action.quota * workDaysInMonth) / workDaysInWeek);
-}
-
 // ───────────────────────────── генерація дошки ─────────────────────────────
 
-// Видає менеджеру картки на поточний тиждень, якщо їх ще немає. Викликається
-// при кожному відкритті планера — дешевше, ніж окрема автоматизація, і працює
-// навіть якщо сервер проспав понеділок.
+// Видає менеджеру картки до кінця місяця. Викликається при кожному відкритті
+// планера — дешевше, ніж окрема автоматизація, і працює, навіть якщо сервер
+// проспав понеділок.
 //
-// Тижневі дії ріжуться по робочих днях цього тижня. Місячні видаються один раз
-// на місяць і висять до його кінця: ексклюзив не має згорати в пʼятницю.
+// Увесь місяць одразу, а не тиждень за тижнем, свідомо: знаменник у підсумку
+// місяця — це кількість виданих карток, і тільки так він не може розійтися з
+// тим, що лежить на дошці. Поки норму рахувала окрема формула, підсумок
+// вимагав відео, картки на яке ніхто не видавав, і закрити його було нічим.
+//
+// Перевірка йде по кожному тижню окремо, тому виклик безпечно повторювати:
+// наявні тижні пропускаються, відсутні добираються. Пара (тиждень, місяць)
+// важлива — тиждень, що лежить на межі місяців, добирається двічі, кожною
+// своєю половиною.
 async function ensureTasks(pool, userId) {
   const cal = await calendarNow(pool);
   const settings = await getSettings(pool);
@@ -120,51 +89,70 @@ async function ensureTasks(pool, userId) {
   const workDays = settings.work_days;
   const weekly = actions.filter(a => a.period === 'week');
   const monthly = actions.filter(a => a.period === 'month');
-
-  const { rows: have } = await pool.query(
-    `SELECT period, count(*)::int AS n FROM plan_tasks
-     WHERE user_id = $1 AND ((period = 'week' AND week_key = $2) OR (period = 'month' AND month_key = $3))
-     GROUP BY period`,
-    [userId, cal.week_key, cal.month_key]
-  );
-  const hasWeek = have.some(r => r.period === 'week' && r.n > 0);
-  const hasMonth = have.some(r => r.period === 'month' && r.n > 0);
-
   const rows = [];
 
-  if (!hasWeek && weekly.length) {
-    // Робочі дні цього тижня — усі й ті, що ще попереду. Генеруємо тільки на
-    // ті, що попереду: картка, видана на позавчора, народилася б простроченою,
-    // хоча менеджер її в очі не бачив.
+  if (weekly.length) {
+    // Робочі дні від сьогодні до кінця місяця. Назад не заглядаємо: картка,
+    // видана на позавчора, народилася б простроченою, хоча менеджер її в очі
+    // не бачив.
     const { rows: days } = await pool.query(
-      `SELECT d::date AS day, d::date >= $3::date AS ahead
-       FROM generate_series($1::date, $1::date + 6, interval '1 day') d
-       WHERE EXTRACT(ISODOW FROM d)::int = ANY($2::int[]) ORDER BY 1`,
-      [cal.week_start, workDays, cal.today]
+      `SELECT d::date AS day,
+              to_char(d, 'IYYY-"W"IW') AS week_key,
+              to_char(d, 'YYYY-MM')    AS month_key
+       FROM generate_series($1::date, $2::date, interval '1 day') d
+       WHERE EXTRACT(ISODOW FROM d)::int = ANY($3::int[])
+       ORDER BY 1`,
+      [cal.today, cal.month_end, workDays]
     );
-    const ahead = days.filter(d => d.ahead);
-    if (ahead.length) {
+
+    const { rows: existing } = await pool.query(
+      `SELECT DISTINCT week_key, month_key FROM plan_tasks
+       WHERE user_id = $1 AND period = 'week' AND month_key = $2`,
+      [userId, cal.month_key]
+    );
+    const done = new Set(existing.map(r => `${r.week_key}|${r.month_key}`));
+
+    // Дні по тижнях. В ISO-тижні кожен день тижня трапляється рівно раз, тому
+    // повна тижнева норма — це стільки карток, скільки робочих днів у
+    // налаштуваннях; усе інше — обрізок тижня.
+    const buckets = new Map();
+    for (const d of days) {
+      const key = `${d.week_key}|${d.month_key}`;
+      if (done.has(key)) continue;
+      if (!buckets.has(key)) buckets.set(key, []);
+      buckets.get(key).push(d);
+    }
+
+    for (const [key, bucket] of buckets) {
+      const [weekKey, monthKey] = key.split('|');
       for (const action of weekly) {
-        // Тиждень, що почався в середу, несе й норму з середи: вимагати пʼять
-        // постів за два дні, бо планер підключили в четвер, — це не план.
-        const quota = ahead.length === days.length
+        // Обрізок тижня несе пропорційну частку норми: вимагати пʼять постів
+        // за один день, бо планер підключили в пʼятницю, — це не план.
+        const quota = bucket.length >= workDays.length
           ? action.quota
-          : Math.round((action.quota * ahead.length) / days.length);
+          : Math.round((action.quota * bucket.length) / workDays.length);
         if (quota < 1) continue;
-        const perDay = spreadOverDays(quota, ahead.length);
-        ahead.forEach((d, i) => {
+        const perDay = spreadOverDays(quota, bucket.length);
+        bucket.forEach((d, i) => {
           for (let k = 0; k < perDay[i]; k++) {
-            rows.push([userId, action.id, action.title, 'week', cal.week_key, cal.month_key, d.day]);
+            rows.push([userId, action.id, action.title, 'week', weekKey, monthKey, d.day]);
           }
         });
       }
     }
   }
 
-  if (!hasMonth && monthly.length) {
-    for (const action of monthly) {
-      for (let k = 0; k < action.quota; k++) {
-        rows.push([userId, action.id, action.title, 'month', cal.week_key, cal.month_key, cal.month_end]);
+  if (monthly.length) {
+    const { rows: have } = await pool.query(
+      `SELECT count(*)::int AS n FROM plan_tasks
+       WHERE user_id = $1 AND period = 'month' AND month_key = $2`,
+      [userId, cal.month_key]
+    );
+    if (!have[0].n) {
+      for (const action of monthly) {
+        for (let k = 0; k < action.quota; k++) {
+          rows.push([userId, action.id, action.title, 'month', cal.week_key, cal.month_key, cal.month_end]);
+        }
       }
     }
   }
@@ -360,14 +348,11 @@ async function managerView(pool, userId) {
     [userId, cal.week_key, cal.month_key]
   );
 
-  // Місячний підсумок по кожній дії: скільки закрито проти того, скільки мало
-  // бути. Знаменник рахується з норми, а не з кількості вже виданих карток —
-  // інакше першого числа план виглядав би виконаним.
-  const planFrom = await monthStartForPlan(pool, cal, [userId]);
-  const workDaysInMonth = await workDayCount(pool, planFrom, cal.month_end, settings.work_days);
-  // Разом із виконаним тягнемо й кількість виданих карток: вона потрібна для
-  // дій, які власник уже прибрав із шаблону. Норми в них більше немає, але
-  // закрита робота не має зникати з підсумку місяця.
+  // Місячний підсумок по кожній дії. Знаменник — кількість виданих карток, а
+  // не окремо порахована норма: картки на весь місяць уже лежать на дошці
+  // (див. ensureTasks), тож це те саме число, але здобуте з одного джерела.
+  // Поки знаменник рахувала формула, вона просила відео, картки на яке ніхто
+  // не видавав, і закрити таку вимогу було нічим.
   const { rows: monthDone } = await pool.query(
     `SELECT t.action_id, a.title, a.period, a.active,
             count(*)::int AS issued,
@@ -380,14 +365,25 @@ async function managerView(pool, userId) {
   );
   const byAction = new Map(monthDone.map(r => [r.action_id, r]));
 
+  const { rows: upcoming } = await pool.query(
+    `SELECT count(*)::int AS n FROM plan_tasks
+     WHERE user_id = $1 AND month_key = $2 AND NOT custom
+       AND column_name <> 'done' AND plan_date > $3::date`,
+    [userId, cal.month_key, cal.week_end]
+  );
+
+  // Активні дії перелічуємо завжди, навіть з нулем карток: порожній рядок
+  // чесно каже, що на цей місяць норми по ній не припало.
   const monthActions = actions.map(a => {
-    const quota = monthlyQuota(a, workDaysInMonth, settings.work_days.length);
-    const done = (byAction.get(a.id) || {}).done || 0;
-    return { id: a.id, title: a.title, period: a.period, quota, done, pct: pct(done, quota) };
+    const r = byAction.get(a.id) || { issued: 0, done: 0 };
+    return {
+      id: a.id, title: a.title, period: a.period,
+      quota: r.issued, done: r.done, pct: pct(r.done, r.issued),
+    };
   });
 
-  // Дії, знятi з плану посеред місяця. Знаменник у них — скільки карток
-  // устигли видати, бо норми на залишок місяця вже не існує.
+  // Дії, знятi з плану посеред місяця: норми вже немає, а видані по ній
+  // картки й закрита робота лишаються в підсумку.
   for (const r of monthDone) {
     if (r.active) continue;
     monthActions.push({
@@ -413,6 +409,10 @@ async function managerView(pool, userId) {
       week: tasks.filter(t => t.column_name === 'week'),
       done: tasks.filter(t => t.column_name === 'done'),
     },
+    // Картки цього ж місяця, які належать наступним тижням. Без цього числа
+    // порожня дошка в пʼятницю виглядає як поламаний планер, хоча насправді
+    // тиждень просто закрито, а решта плану чекає понеділка.
+    upcoming: upcoming[0].n,
     // Чи є куди покласти тему. Якщо ні, інтерфейс скаже це наперед, а не після
     // того, як менеджер перетягне картку й отримає відмову.
     ideaSlots: tasks.filter(t => t.idea_id === null && !t.custom && t.column_name !== 'done'
@@ -470,33 +470,33 @@ async function overview(pool) {
   );
   const byWeek = new Map(weekRows.map(r => [r.user_id, r]));
 
-  // Знаменник місяця рахується з норм, а не з кількості виданих карток — рівно
-  // так, як його бачить сам менеджер у блоці «Місяць». Інакше власник і
-  // менеджер дивилися б на один план і бачили різні відсотки: картки за
-  // наступні тижні ще не видані, і план виглядав би виконаним.
-  const actions = await getActions(pool);
-  const planFrom = await monthStartForPlan(pool, cal, null);
-  const workDaysInMonth = await workDayCount(pool, planFrom, cal.month_end, settings.work_days);
-  const monthQuota = actions.reduce(
-    (sum, a) => sum + monthlyQuota(a, workDaysInMonth, settings.work_days.length), 0
-  );
-
+  // Знаменник місяця — видані картки, точно як у блоці «Місяць» у менеджера.
+  // Одне джерело на обидві сторінки: інакше власник і менеджер дивилися б на
+  // один план і бачили різні відсотки.
+  //
+  // Заразом рахуємо, скільки карток мало бути закрито вже сьогодні: саме з
+  // цим, а не з сотнею відсотків, порівнюється відставання.
   const { rows: monthRows } = await pool.query(
-    `SELECT user_id, count(*)::int AS done
+    `SELECT user_id,
+            count(*)::int AS total,
+            count(*) FILTER (WHERE column_name = 'done')::int AS done,
+            count(*) FILTER (WHERE plan_date <= $3::date)::int AS due
      FROM plan_tasks
-     WHERE user_id = ANY($1::int[]) AND month_key = $2 AND NOT custom AND column_name = 'done'
+     WHERE user_id = ANY($1::int[]) AND month_key = $2 AND NOT custom
      GROUP BY user_id`,
-    [ids, cal.month_key]
+    [ids, cal.month_key, cal.today]
   );
   const byMonth = new Map(monthRows.map(r => [r.user_id, r]));
 
   const facts = await crmFacts(pool, ids, cal.month_start, cal.month_end);
 
   // «Відстає» — не просто «менше 100%», бо 100% буває лише в останній день.
-  // Порівнюємо з тим, скільки мало бути зроблено на сьогодні: якщо минуло
-  // 60% робочих днів місяця, то й план має бути закритий десь на 60%.
-  const elapsed = await workDayCount(pool, planFrom, cal.today, settings.work_days);
-  const expectedPct = pct(elapsed, workDaysInMonth);
+  // Орієнтир спільний на всю команду: яка частка місячних карток уже мала
+  // бути закрита на сьогодні.
+  const totals = monthRows.reduce(
+    (s, r) => ({ due: s.due + r.due, total: s.total + r.total }), { due: 0, total: 0 }
+  );
+  const expectedPct = pct(totals.due, totals.total);
 
   return {
     calendar: cal,
@@ -504,16 +504,16 @@ async function overview(pool) {
     expectedPct,
     managers: managers.map(m => {
       const w = byWeek.get(m.id) || { total: 0, done: 0, overdue: 0 };
-      const mo = byMonth.get(m.id) || { done: 0 };
+      const mo = byMonth.get(m.id) || { total: 0, done: 0, due: 0 };
       const f = facts(m.id);
-      const monthPct = pct(mo.done, monthQuota);
+      const monthPct = pct(mo.done, mo.total);
       const t = byToday.get(m.id) || { total: 0, done: 0 };
       return {
         id: m.id,
         name: m.display_name,
         today: { done: t.done, total: t.total, pct: pct(t.done, t.total) },
         week: { done: w.done, total: w.total, pct: pct(w.done, w.total), overdue: w.overdue },
-        month: { done: mo.done, total: monthQuota, pct: monthPct },
+        month: { done: mo.done, total: mo.total, pct: monthPct },
         clients: { done: f.clients, quota: settings.clients_per_month, pct: pct(f.clients, settings.clients_per_month) },
         deals: { done: f.deals, quota: settings.deals_per_month, pct: pct(f.deals, settings.deals_per_month) },
         // Людина без жодної виданої задачі не «відстає» — їй просто ще нічого
@@ -561,5 +561,5 @@ async function weekSummary(pool, weekKey) {
 module.exports = {
   calendarNow, getSettings, getActions, ensureTasks, markOverdue, promoteToday,
   weekSummary, refreshAll, freeIdeas, takeIdea, returnIdea,
-  managerView, overview, crmFacts, spreadOverDays, monthlyQuota, workDayCount, pct,
+  managerView, overview, crmFacts, spreadOverDays, pct,
 };

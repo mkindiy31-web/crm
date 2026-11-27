@@ -6231,7 +6231,7 @@ function plRenderManager(wrap, d, who) {
 
       <div class="pl-board" id="pl-board">
         ${plIdeasColumnHtml(d, readOnly)}
-        ${PL_COLUMNS.map(([key, label]) => plColumnHtml(key, label, d.board[key], readOnly)).join('')}
+        ${PL_COLUMNS.map(([key, label]) => plColumnHtml(key, label, d.board[key], readOnly, d)).join('')}
       </div>
 
       <div class="pl-section">Місяць ${escHtml(m.key)}</div>
@@ -6284,15 +6284,42 @@ function plIdeasColumnHtml(d, readOnly) {
     </div>`;
 }
 
-function plColumnHtml(key, label, tasks, readOnly) {
+function plColumnHtml(key, label, tasks, readOnly, d) {
   return `
     <div class="pl-col" data-col="${key}">
       <div class="pl-col-head"><span>${label}</span><span>${tasks.length}</span></div>
       <div class="pl-col-body" data-col="${key}">
-        ${tasks.map(t => plTaskHtml(t, key, readOnly)).join('') ||
-          `<div style="color:var(--text-m);font-size:12px;padding:6px 2px;">порожньо</div>`}
+        ${tasks.map(t => plTaskHtml(t, key, readOnly)).join('') || plEmptyHtml(key, d)}
       </div>
     </div>`;
+}
+
+// Порожня колонка має пояснювати себе. «Порожньо» в пʼятницю, коли тиждень
+// закрито, а наступні картки видані на понеділок, читається як поломка.
+function plEmptyHtml(key, d) {
+  const say = text => `<div style="color:var(--text-m);font-size:12px;padding:6px 2px;line-height:1.5;">${text}</div>`;
+  const upcoming = (d && d.upcoming) || 0;
+
+  if (key === 'done') return say('тут збиратиметься закрите за тиждень');
+  if (key === 'today') {
+    return say(d && d.week.total && d.week.done === d.week.total
+      ? 'на сьогодні все закрито 👌'
+      : 'нічого не заплановано на сьогодні');
+  }
+  // «Цей тиждень»
+  if (d && d.week.total && d.week.done === d.week.total) {
+    return say(upcoming
+      ? `тиждень закрито 👌<br>наступні ${upcoming} ${plCardWord(upcoming)} — з понеділка`
+      : 'тиждень закрито 👌');
+  }
+  return say(upcoming ? `цього тижня більше нічого<br>далі — ${upcoming} ${plCardWord(upcoming)}` : 'порожньо');
+}
+
+function plCardWord(n) {
+  const d10 = n % 10, d100 = n % 100;
+  if (d10 === 1 && d100 !== 11) return 'картка';
+  if (d10 >= 2 && d10 <= 4 && (d100 < 12 || d100 > 14)) return 'картки';
+  return 'карток';
 }
 
 function plTaskHtml(t, col, readOnly) {
