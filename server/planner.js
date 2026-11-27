@@ -142,6 +142,12 @@ async function ensureTasks(pool, userId) {
     }
   }
 
+  // Місячна норма теж ріжеться по днях, а не висить одним блоком у кінці
+  // місяця. «20 постів за листопад» має перетворитися на одну картку щодня —
+  // інакше це не планер, а список боргів, який менеджер побачить 30-го.
+  //
+  // Відрізняється від тижневої лише вікном: тут воно одне на весь місяць, тож
+  // і видається все одним заходом.
   if (monthly.length) {
     const { rows: have } = await pool.query(
       `SELECT count(*)::int AS n FROM plan_tasks
@@ -149,9 +155,24 @@ async function ensureTasks(pool, userId) {
       [userId, cal.month_key]
     );
     if (!have[0].n) {
-      for (const action of monthly) {
-        for (let k = 0; k < action.quota; k++) {
-          rows.push([userId, action.id, action.title, 'month', cal.week_key, cal.month_key, cal.month_end]);
+      const { rows: days } = await pool.query(
+        `SELECT d::date AS day, to_char(d, 'IYYY-"W"IW') AS week_key
+         FROM generate_series($1::date, $2::date, interval '1 day') d
+         WHERE EXTRACT(ISODOW FROM d)::int = ANY($3::int[])
+         ORDER BY 1`,
+        [cal.today, cal.month_end, workDays]
+      );
+      if (days.length) {
+        for (const action of monthly) {
+          // Норма не ріжеться пропорційно залишку місяця: місячна ціль на те й
+          // місячна, що її ставлять на весь місяць цілком. Якщо планер
+          // увімкнули 20-го, решта норми лягає на дні, які лишилися.
+          const perDay = spreadOverDays(action.quota, days.length);
+          days.forEach((d, i) => {
+            for (let k = 0; k < perDay[i]; k++) {
+              rows.push([userId, action.id, action.title, 'month', d.week_key, cal.month_key, d.day]);
+            }
+          });
         }
       }
     }
@@ -180,20 +201,25 @@ async function promoteToday(pool, userId, cal) {
   await pool.query(
     `UPDATE plan_tasks
      SET column_name = 'today'
-     WHERE user_id = $1 AND column_name = 'week' AND period = 'week'
+     WHERE user_id = $1 AND column_name = 'week'
        AND plan_date = $2::date AND moved_at IS NULL AND NOT overdue`,
     [userId, cal.today]
   );
 }
 
-// Невиконана картка, чий день минув, повертається в «Цей тиждень» з позначкою.
-// Вона не зникає і не зараховується мовчки: менеджер мусить сам поставити її
-// собі наново протягом тижня. Місячних карток це не торкається, поки місяць іде.
+// Невиконана картка, чий день минув, повертається в «Цей тиждень» з червоною
+// позначкою. Вона не зникає і не зараховується мовчки: менеджер мусить сам
+// поставити її собі наново.
+//
+// Періоду тут не розрізняємо. Місячна ціль справді не запізнюється 5-го
+// числа, але день, на який картку поставили, уже минув, а робота не зроблена
+// — саме це менеджер і має бачити. Інакше борг по місячній нормі тихо росте
+// до 30-го, коли робити щось уже пізно.
 async function markOverdue(pool, userId, cal) {
   await pool.query(
     `UPDATE plan_tasks
-     SET overdue = true, column_name = 'week'
-     WHERE user_id = $1 AND column_name <> 'done' AND period = 'week'
+     SET column_name = 'week', overdue = true
+     WHERE user_id = $1 AND column_name <> 'done'
        AND plan_date < $2::date AND NOT overdue`,
     [userId, cal.today]
   );
@@ -244,10 +270,10 @@ async function takeIdea(pool, userId, ideaId) {
        JOIN plan_actions a ON a.id = t.action_id
        WHERE t.user_id = $1 AND a.takes_ideas AND t.idea_id IS NULL
          AND t.column_name <> 'done' AND NOT t.custom
-         AND (t.week_key = $2 OR t.month_key = $3)
+         AND t.week_key = $2
        ORDER BY t.overdue DESC, t.plan_date, t.id
        LIMIT 1`,
-      [userId, cal.week_key, cal.month_key]
+      [userId, cal.week_key]
     );
     if (!slot.length) {
       await client.query('ROLLBACK');
@@ -340,12 +366,15 @@ async function managerView(pool, userId) {
   const settings = await getSettings(pool);
   const actions = await getActions(pool);
 
+  // Дошка — це рівно поточний тиждень. Місячні картки теж розкладені по днях
+  // і потрапляють сюди своїм тижнем, тож окремої умови для них більше немає:
+  // раніше вона вивалювала на дошку всі двадцять постів місяця одразу.
   const { rows: tasks } = await pool.query(
     `SELECT id, action_id, title, period, plan_date, column_name, overdue, custom, completed_at, idea_id
      FROM plan_tasks
-     WHERE user_id = $1 AND (week_key = $2 OR (period = 'month' AND month_key = $3))
+     WHERE user_id = $1 AND week_key = $2
      ORDER BY overdue DESC, plan_date, id`,
-    [userId, cal.week_key, cal.month_key]
+    [userId, cal.week_key]
   );
 
   // Місячний підсумок по кожній дії. Знаменник — кількість виданих карток, а
@@ -394,11 +423,35 @@ async function managerView(pool, userId) {
 
   // Дописані задачі видно на дошці, але в норму вони не входять — ні в
   // чисельник, ні в знаменник. Інакше план закривався б вигаданими справами.
-  const weekTasks = tasks.filter(t => t.period === 'week' && !t.custom);
+  // Місячні картки сюди входять нарівні з тижневими: цього тижня вони так
+  // само стоять на дошці й так само мають бути закриті.
+  const weekTasks = tasks.filter(t => !t.custom);
   const weekDone = weekTasks.filter(t => t.column_name === 'done').length;
 
   const facts = await crmFacts(pool, [userId], cal.month_start, cal.month_end);
   const { clients, deals } = facts(userId);
+
+  const clientsLine = { key: 'clients', kind: 'crm', title: 'Нові клієнти', done: clients, quota: settings.clients_per_month };
+  const dealsLine = { key: 'deals', kind: 'crm', title: 'Угоди', done: deals, quota: settings.deals_per_month };
+
+  // Єдина шкала місяця. Кожен рядок плану важить однаково, скільки б одиниць
+  // у ньому не стояло: 20 постів і 2 угоди — це два пункти цілі, а не 20 і 2.
+  // Якби рахували по одиницях, угоди важили б 2% із 82 і зникли б із картини,
+  // хоча саме вони і є метою.
+  //
+  // Рядок без норми (0) у середнє не йде: вимоги немає, і псувати нею
+  // відсоток нечесно. Перевиконання не тягне загальний відсоток угору — 120%
+  // по постах не компенсують нуля по угодах.
+  const lines = [
+    ...monthActions.map(a => ({ key: `action:${a.id}`, kind: 'action', title: a.title, done: a.done, quota: a.quota, retired: a.retired })),
+    clientsLine,
+    dealsLine,
+  ].map(l => ({ ...l, pct: pct(l.done, l.quota), left: Math.max(0, l.quota - l.done) }));
+
+  const counted = lines.filter(l => l.quota > 0);
+  const overallPct = counted.length
+    ? Math.round(counted.reduce((s, l) => s + Math.min(1, l.done / l.quota), 0) / counted.length * 100)
+    : 0;
 
   return {
     calendar: cal,
@@ -427,8 +480,16 @@ async function managerView(pool, userId) {
     month: {
       key: cal.month_key,
       actions: monthActions,
-      clients: { done: clients, quota: settings.clients_per_month, pct: pct(clients, settings.clients_per_month) },
-      deals: { done: deals, quota: settings.deals_per_month, pct: pct(deals, settings.deals_per_month) },
+      clients: { ...clientsLine, pct: pct(clients, clientsLine.quota) },
+      deals: { ...dealsLine, pct: pct(deals, dealsLine.quota) },
+      // Усі пункти плану одним списком — для шкали й розбивки під нею.
+      lines,
+      overall: {
+        pct: overallPct,
+        linesDone: counted.filter(l => l.done >= l.quota).length,
+        linesTotal: counted.length,
+        left: counted.reduce((s, l) => s + l.left, 0),
+      },
     },
   };
 }
@@ -452,7 +513,7 @@ async function overview(pool) {
             count(*)::int AS total,
             count(*) FILTER (WHERE column_name = 'done')::int AS done
      FROM plan_tasks
-     WHERE user_id = ANY($1::int[]) AND period = 'week' AND plan_date = $2::date AND NOT custom
+     WHERE user_id = ANY($1::int[]) AND plan_date = $2::date AND NOT custom
      GROUP BY user_id`,
     [ids, cal.today]
   );
@@ -464,7 +525,7 @@ async function overview(pool) {
             count(*) FILTER (WHERE column_name = 'done')::int AS done,
             count(*) FILTER (WHERE overdue AND column_name <> 'done')::int AS overdue
      FROM plan_tasks
-     WHERE user_id = ANY($1::int[]) AND period = 'week' AND week_key = $2 AND NOT custom
+     WHERE user_id = ANY($1::int[]) AND week_key = $2 AND NOT custom
      GROUP BY user_id`,
     [ids, cal.week_key]
   );
@@ -549,7 +610,7 @@ async function weekSummary(pool, weekKey) {
             count(t.id)::int AS total,
             count(t.id) FILTER (WHERE t.column_name = 'done')::int AS done
      FROM users u
-     JOIN plan_tasks t ON t.user_id = u.id AND t.week_key = $1 AND t.period = 'week' AND NOT t.custom
+     JOIN plan_tasks t ON t.user_id = u.id AND t.week_key = $1 AND NOT t.custom
      WHERE u.active
      GROUP BY u.id, u.display_name
      ORDER BY 4 DESC, u.display_name`,

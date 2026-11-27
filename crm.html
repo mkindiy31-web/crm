@@ -745,11 +745,55 @@
   .pl-card-value { font-size: 26px; font-weight: 700; color: var(--accent-b); margin: 6px 0 2px; line-height: 1; }
   .pl-card-sub { font-size: 11px; color: var(--text-s); }
 
-  .pl-bar { height: 6px; background: rgba(255,255,255,0.07); margin-top: 10px; overflow: hidden; }
-  .pl-bar > i { display: block; height: 100%; background: var(--accent-b); transition: width .3s; }
+  .pl-bar { height: 6px; background: rgba(128,128,150,0.18); margin-top: 10px; overflow: hidden; border-radius: 3px; }
+  /* Крива та сама, що й у лічильника відсотків — шкала й число мають рухатися
+     як одне ціле, інакше око бачить дві різні анімації. */
+  .pl-bar > i { display: block; height: 100%; background: var(--accent-b); border-radius: 3px;
+                transition: width .9s cubic-bezier(.22,1,.36,1); }
   .pl-bar.ok > i { background: #50a870; }
   .pl-bar.warn > i { background: #c9a227; }
   .pl-bar.bad > i { background: #c05050; }
+
+  /* ── шкала місяця ── */
+  .pl-hero { display: grid; grid-template-columns: 210px 1fr 200px; gap: 20px; align-items: start;
+             background: var(--card-bg); border: 1px solid var(--border); padding: 20px; margin-bottom: 20px; }
+
+  .pl-ring-box { text-align: center; }
+  .pl-ring { width: 160px; height: 160px; transform: rotate(-90deg); display: block; margin: 0 auto; }
+  .pl-ring-bg { fill: none; stroke: rgba(128,128,150,0.18); stroke-width: 10; }
+  .pl-ring-fg { fill: none; stroke: var(--accent-b); stroke-width: 10; stroke-linecap: round;
+                transition: stroke-dashoffset 1.1s cubic-bezier(.22,1,.36,1); }
+  .pl-ring-fg.ok   { stroke: #50a870; }
+  .pl-ring-fg.warn { stroke: #c9a227; }
+  .pl-ring-fg.bad  { stroke: #c05050; }
+  .pl-ring-box { position: relative; }
+  .pl-ring-mid { position: absolute; top: 58px; left: 0; right: 0; pointer-events: none; }
+  .pl-ring-pct { font-size: 34px; font-weight: 800; color: var(--accent-b); line-height: 1;
+                 font-variant-numeric: tabular-nums; }
+  .pl-ring-pct span { font-size: 16px; font-weight: 700; margin-left: 1px; }
+  .pl-ring-cap { font-size: 10px; letter-spacing: .08em; text-transform: uppercase;
+                 color: var(--text-m); margin-top: 5px; }
+  .pl-ring-sub { font-size: 11px; color: var(--text-s); margin-top: 10px; line-height: 1.5; }
+
+  .pl-lines { display: flex; flex-direction: column; gap: 13px; }
+  .pl-line-top { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+  .pl-line-title { font-size: 13px; color: var(--text); }
+  .pl-line-title i { font-style: normal; font-size: 10px; color: var(--text-m); }
+  .pl-line-num { font-size: 13px; font-weight: 700; color: var(--accent-b); white-space: nowrap;
+                 font-variant-numeric: tabular-nums; }
+  .pl-line-num b { font-weight: 400; color: var(--text-m); }
+  .pl-line .pl-bar { margin-top: 6px; }
+  .pl-line-left { font-size: 10px; color: var(--text-m); margin-top: 4px; }
+
+  .pl-side { display: flex; flex-direction: column; gap: 12px; }
+  .pl-side-card { background: var(--bg2); border: 1px solid var(--border); padding: 12px 14px; }
+  .pl-side-label { font-size: 10px; letter-spacing: .1em; text-transform: uppercase;
+                   color: var(--text-m); font-weight: 700; }
+  .pl-side-value { font-size: 24px; font-weight: 800; color: var(--accent-b); margin-top: 4px;
+                   line-height: 1; font-variant-numeric: tabular-nums; }
+  .pl-side-value span { font-size: 13px; font-weight: 400; color: var(--text-m); margin-left: 4px; }
+  .pl-side-note { font-size: 10px; color: var(--text-m); margin-top: 6px; }
+  .pl-side-note.pl-late { color: #c05050; font-weight: 700; }
 
   .pl-board { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; align-items: start; }
   .pl-col[data-col="ideas"] { background: rgba(176,176,196,0.04); }
@@ -791,10 +835,24 @@
 
   @media (max-width: 1200px) and (min-width: 861px) {
     .pl-board { grid-template-columns: repeat(2, 1fr); }
+    .pl-hero { grid-template-columns: 190px 1fr; }
+    .pl-side { grid-column: 1 / -1; flex-direction: row; }
+    .pl-side-card { flex: 1; }
+  }
+
+  /* Для тих, кому рух заважає: показуємо одразу кінцевий стан. */
+  @media (prefers-reduced-motion: reduce) {
+    .pl-bar > i, .pl-ring-fg { transition: none; }
   }
   @media (max-width: 860px) {
     .pl-wrap { padding: 14px 12px 90px; }
     .pl-board { grid-template-columns: 1fr; }
+    .pl-hero { grid-template-columns: 1fr; gap: 16px; padding: 16px 14px; }
+    .pl-ring { width: 136px; height: 136px; }
+    .pl-ring-mid { top: 46px; }
+    .pl-ring-pct { font-size: 29px; }
+    .pl-side { flex-direction: row; }
+    .pl-side-card { flex: 1; }
     .pl-col { min-height: 0; }
     .pl-card-value { font-size: 22px; }
     .pl-table-scroll { overflow-x: auto; }
@@ -6202,24 +6260,12 @@ function plRenderManager(wrap, d, who) {
   const w = d.week, m = d.month;
   const readOnly = !!who; // власник дивиться чужу дошку — рухати картки не можна
 
-  const monthRows = m.actions.map(a => `
-    <tr>
-      <td>${escHtml(a.title)}${a.period === 'month' ? ' <span style="color:var(--text-m);font-size:10px;">(на місяць)</span>' : ''}${a.retired ? ' <span style="color:var(--text-m);font-size:10px;">(знято з плану)</span>' : ''}</td>
-      <td style="text-align:right;white-space:nowrap;">${a.done} / ${a.quota}</td>
-      <td style="width:45%;">${plBar(a.pct, plBarClass(a.pct))}</td>
-      <td style="text-align:right;width:46px;color:var(--text-s);">${a.pct}%</td>
-    </tr>`).join('');
-
   wrap.innerHTML = `
     <div class="pl-wrap">
       ${who ? `<div style="margin-bottom:14px;"><button class="btn btn-ghost" onclick="showView('plannerTeam', null)">← До зведення</button>
                <span style="margin-left:10px;font-size:14px;color:var(--accent-b);font-weight:700;">${escHtml(who)}</span></div>` : ''}
 
-      <div class="pl-cards">
-        ${plCard('Угоди за місяць', `${m.deals.done} / ${m.deals.quota}`, 'рахується з воронки', m.deals.pct, plBarClass(m.deals.pct))}
-        ${plCard('Клієнти за місяць', `${m.clients.done} / ${m.clients.quota}`, 'нові ліди з CRM', m.clients.pct, plBarClass(m.clients.pct))}
-        ${plCard('Задачі тижня', `${w.done} / ${w.total}`, w.overdue ? `прострочено: ${w.overdue}` : 'усе за графіком', w.pct, plBarClass(w.pct))}
-      </div>
+      ${plHeroHtml(d)}
 
       ${readOnly ? '' : `
       <div style="display:flex;gap:8px;margin-bottom:14px;flex-wrap:wrap;">
@@ -6234,15 +6280,9 @@ function plRenderManager(wrap, d, who) {
         ${PL_COLUMNS.map(([key, label]) => plColumnHtml(key, label, d.board[key], readOnly, d)).join('')}
       </div>
 
-      <div class="pl-section">Місяць ${escHtml(m.key)}</div>
-      <div class="pl-table-scroll">
-        <table class="pl-table">
-          <thead><tr><th>Дія</th><th style="text-align:right;">Факт</th><th>Прогрес</th><th></th></tr></thead>
-          <tbody>${monthRows || `<tr><td colspan="4" style="color:var(--text-m);">Шаблон плану порожній</td></tr>`}</tbody>
-        </table>
-      </div>
     </div>`;
 
+  plAnimate(wrap);
   if (!readOnly) plInitDrag();
   plUpdateBadge(w.overdue);
 }
@@ -6282,6 +6322,117 @@ function plIdeasColumnHtml(d, readOnly) {
         ${cards || `<div style="color:var(--text-m);font-size:12px;padding:6px 2px;">банк порожній</div>`}
       </div>
     </div>`;
+}
+
+// Головний блок планера: одна шкала на весь місяць, під нею — з чого вона
+// складається, збоку — поточний тиждень і день.
+//
+// Кільце домальовується анімацією від нуля, щоб було видно саме рух, а не
+// статичну цифру: шкала має читатися як «скільки вже пройдено», а не як звіт.
+function plHeroHtml(d) {
+  const m = d.month, w = d.week, o = m.overall;
+  const R = 54, C = 2 * Math.PI * R;
+  const tone = plBarClass(o.pct);
+  const todayTotal = d.board.today.length + d.board.done.filter(t => plIsToday(t)).length;
+  const todayDone = d.board.done.filter(t => plIsToday(t)).length;
+
+  const lines = m.lines.map(l => `
+    <div class="pl-line">
+      <div class="pl-line-top">
+        <span class="pl-line-title">${escHtml(l.title)}${l.retired ? ' <i>знято з плану</i>' : ''}</span>
+        <span class="pl-line-num">${l.done} <b>/ ${l.quota}</b></span>
+      </div>
+      <div class="pl-bar ${plBarClass(l.pct)}"><i style="width:0%" data-w="${l.pct}"></i></div>
+      <div class="pl-line-left">${l.quota === 0 ? 'цього місяця норми немає'
+        : l.left ? `ще ${l.left}` : 'готово'}</div>
+    </div>`).join('');
+
+  return `
+    <div class="pl-hero">
+      <div class="pl-ring-box">
+        <svg class="pl-ring" viewBox="0 0 128 128" aria-hidden="true">
+          <circle class="pl-ring-bg" cx="64" cy="64" r="${R}"></circle>
+          <circle class="pl-ring-fg ${tone}" cx="64" cy="64" r="${R}"
+                  stroke-dasharray="${C.toFixed(1)}"
+                  stroke-dashoffset="${C.toFixed(1)}"
+                  data-c="${C.toFixed(1)}" data-pct="${o.pct}"></circle>
+        </svg>
+        <div class="pl-ring-mid">
+          <div class="pl-ring-pct" data-count="${o.pct}">0<span>%</span></div>
+          <div class="pl-ring-cap">плану за ${plMonthName(m.key)}</div>
+        </div>
+        <div class="pl-ring-sub">${o.linesDone} з ${o.linesTotal} пунктів закрито${o.left ? ` · ще ${o.left} ${plUnitWord(o.left)}` : ''}</div>
+      </div>
+
+      <div class="pl-lines">${lines}</div>
+
+      <div class="pl-side">
+        <div class="pl-side-card">
+          <div class="pl-side-label">Цей тиждень</div>
+          <div class="pl-side-value">${w.done}<span>/ ${w.total}</span></div>
+          <div class="pl-bar ${plBarClass(w.pct)}"><i style="width:0%" data-w="${w.pct}"></i></div>
+          <div class="pl-side-note${w.overdue ? ' pl-late' : ''}">${
+            w.overdue ? `прострочено: ${w.overdue}` : w.total ? 'усе за графіком' : 'задач немає'}</div>
+        </div>
+        <div class="pl-side-card">
+          <div class="pl-side-label">Сьогодні</div>
+          <div class="pl-side-value">${todayDone}<span>/ ${todayTotal}</span></div>
+          <div class="pl-bar ${plBarClass(pctOf(todayDone, todayTotal))}"><i style="width:0%" data-w="${pctOf(todayDone, todayTotal)}"></i></div>
+          <div class="pl-side-note">${todayTotal ? (todayTotal - todayDone ? `лишилось ${todayTotal - todayDone}` : 'день закрито 👌') : 'на сьогодні порожньо'}</div>
+        </div>
+      </div>
+    </div>`;
+}
+
+function pctOf(done, total) { return total ? Math.min(100, Math.round(done / total * 100)) : 0; }
+
+function plIsToday(t) {
+  return t.plan_date && String(t.plan_date).slice(0, 10) === isoToday();
+}
+
+function plUnitWord(n) {
+  const d10 = n % 10, d100 = n % 100;
+  if (d10 === 1 && d100 !== 11) return 'дія';
+  if (d10 >= 2 && d10 <= 4 && (d100 < 12 || d100 > 14)) return 'дії';
+  return 'дій';
+}
+
+const PL_MONTHS = ['січень', 'лютий', 'березень', 'квітень', 'травень', 'червень',
+                   'липень', 'серпень', 'вересень', 'жовтень', 'листопад', 'грудень'];
+function plMonthName(key) {
+  const m = parseInt(String(key).slice(5, 7), 10);
+  return PL_MONTHS[m - 1] || key;
+}
+
+// Анімація запускається після вставки розмітки: смужки їдуть від нуля, кільце
+// домальовується, число добігає. Один кадр затримки потрібен, щоб браузер
+// устиг зафіксувати початковий стан — інакше перехід не відбудеться взагалі.
+function plAnimate(root) {
+  requestAnimationFrame(() => {
+    root.querySelectorAll('.pl-bar > i[data-w]').forEach(el => {
+      el.style.width = el.dataset.w + '%';
+    });
+    const ring = root.querySelector('.pl-ring-fg');
+    if (ring) {
+      const c = parseFloat(ring.dataset.c);
+      ring.style.strokeDashoffset = (c - c * (parseInt(ring.dataset.pct, 10) / 100)).toFixed(1);
+    }
+    const num = root.querySelector('[data-count]');
+    if (num) plCountUp(num, parseInt(num.dataset.count, 10));
+  });
+}
+
+function plCountUp(el, target) {
+  if (!target) { el.innerHTML = `0<span>%</span>`; return; }
+  const start = performance.now(), dur = 900;
+  const step = (now) => {
+    const t = Math.min(1, (now - start) / dur);
+    // Та сама крива, що й у смужок, щоб число й шкала рухались як одне ціле.
+    const eased = 1 - Math.pow(1 - t, 3);
+    el.innerHTML = `${Math.round(target * eased)}<span>%</span>`;
+    if (t < 1) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
 }
 
 function plColumnHtml(key, label, tasks, readOnly, d) {
