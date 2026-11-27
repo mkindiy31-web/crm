@@ -754,6 +754,39 @@
   .pl-bar.warn > i { background: #c9a227; }
   .pl-bar.bad > i { background: #c05050; }
 
+  /* ── головна ціль місяця ── */
+  .pl-goal { display: grid; grid-template-columns: auto auto 1fr; gap: 20px; align-items: center;
+             background: var(--card-bg); border: 1px solid var(--border-s); border-radius: 10px;
+             padding: 16px 20px; margin-bottom: 14px; position: relative; overflow: hidden; }
+  .pl-goal::after { content: ''; position: absolute; inset: 0; pointer-events: none;
+                    background: linear-gradient(90deg, rgba(130,130,170,.10), transparent 45%); }
+  .pl-goal-label { font-size: 10px; letter-spacing: .1em; text-transform: uppercase;
+                   color: var(--text-m); font-weight: 700; }
+  .pl-goal-value { font-size: 30px; font-weight: 800; color: var(--accent-b); line-height: 1;
+                   margin-top: 6px; font-variant-numeric: tabular-nums; letter-spacing: -.02em;
+                   white-space: nowrap; }
+  .pl-goal-value span { font-size: 15px; font-weight: 400; color: var(--text-m); margin-left: 3px; }
+  .pl-goal-value em { font-style: normal; font-size: 13px; font-weight: 600; color: var(--text-s);
+                      margin-left: 7px; }
+  .pl-goal-value-s { font-size: 24px; }
+  .pl-goal-arrow { font-size: 20px; color: var(--text-m); }
+  .pl-goal-feed { min-width: 170px; }
+  .pl-goal-feed .pl-bar { margin-top: 9px; }
+  .pl-goal-note { font-size: 11px; color: var(--text-m); line-height: 1.5; max-width: 320px;
+                  justify-self: end; text-align: right; }
+
+  /* Угоди — штуками, а не відсотком: «одна з двох» видно одразу. */
+  .pl-pips { display: flex; gap: 6px; margin-top: 10px; }
+  .pl-pips i { width: 20px; height: 8px; border-radius: 4px; background: rgba(128,128,150,.22);
+               transition: background .4s ease; }
+  .pl-pips i.on { background: #50a870; }
+
+  @media (max-width: 900px) {
+    .pl-goal { grid-template-columns: 1fr; gap: 14px; }
+    .pl-goal-arrow { display: none; }
+    .pl-goal-note { justify-self: start; text-align: left; max-width: none; }
+  }
+
   /* ── шкала місяця ── */
   .pl-hero { display: grid; grid-template-columns: 220px 1fr 210px; gap: 24px; align-items: start;
              background: var(--card-bg); border: 1px solid var(--border); border-radius: 10px;
@@ -6358,6 +6391,7 @@ function plRenderManager(wrap, d, who) {
       ${who ? `<div style="margin-bottom:14px;"><button class="btn btn-ghost" onclick="showView('plannerTeam', null)">← До зведення</button>
                <span style="margin-left:10px;font-size:14px;color:var(--accent-b);font-weight:700;">${escHtml(who)}</span></div>` : ''}
 
+      ${plGoalStripHtml(d)}
       ${plHeroHtml(d)}
 
       ${readOnly ? '' : `
@@ -6441,6 +6475,59 @@ let PL_IDEA_CHANNELS = [{ key: 'any', label: 'Будь-який' }];
 function plChannelLabel(key) {
   const c = PL_IDEA_CHANNELS.find(x => x.key === key);
   return c ? c.label : key;
+}
+
+// Головна ціль місяця окремим рядком, над усім іншим. Угоди — те, заради чого
+// існує решта плану, але в загальному списку вони один пункт із пʼяти і
+// губляться між постами. Тут вони названі першими, а поруч — скільки клієнтів
+// для цього треба: саме цей звʼязок і є план агенції.
+function plGoalStripHtml(d) {
+  const deals = d.month.deals, clients = d.month.clients;
+
+  // Угоди рахуються штуками, і їх мало — тому кружечками, а не смужкою:
+  // «одна з двох» читається з одного погляду, відсоток — ні.
+  const pips = deals.quota <= 12
+    ? `<div class="pl-pips">${Array.from({ length: deals.quota }, (_, i) =>
+        `<i class="${i < deals.done ? 'on' : ''}"></i>`).join('')}</div>`
+    : `<div class="pl-bar ${plBarClass(deals.pct)}" style="margin-top:8px;"><i style="width:0%" data-w="${deals.pct}"></i></div>`;
+
+  return `
+    <div class="pl-goal">
+      <div class="pl-goal-main">
+        <div class="pl-goal-label">Ціль місяця</div>
+        <div class="pl-goal-value">${deals.done}<span>/ ${deals.quota}</span>
+          <em>${plDealWord(deals.quota)}</em></div>
+        ${pips}
+      </div>
+
+      <div class="pl-goal-arrow">←</div>
+
+      <div class="pl-goal-feed">
+        <div class="pl-goal-label">Для цього потрібно</div>
+        <div class="pl-goal-value pl-goal-value-s">${clients.done}<span>/ ${clients.quota}</span>
+          <em>${plClientWord(clients.quota)}</em></div>
+        <div class="pl-bar ${plBarClass(clients.pct)}"><i style="width:0%" data-w="${clients.pct}"></i></div>
+      </div>
+
+      <div class="pl-goal-note">
+        Обидві цифри рахуються з воронки — вписувати їх руками не треба.
+        ${deals.left ? `Щоб закрити місяць, лишилось ${deals.left} ${plDealWord(deals.left)}.` : 'Ціль по угодах закрита 🎉'}
+      </div>
+    </div>`;
+}
+
+function plDealWord(n) {
+  const d10 = n % 10, d100 = n % 100;
+  if (d10 === 1 && d100 !== 11) return 'угода';
+  if (d10 >= 2 && d10 <= 4 && (d100 < 12 || d100 > 14)) return 'угоди';
+  return 'угод';
+}
+
+function plClientWord(n) {
+  const d10 = n % 10, d100 = n % 100;
+  if (d10 === 1 && d100 !== 11) return 'клієнт';
+  if (d10 >= 2 && d10 <= 4 && (d100 < 12 || d100 > 14)) return 'клієнти';
+  return 'клієнтів';
 }
 
 // Головний блок планера: одна шкала на весь місяць, під нею — з чого вона

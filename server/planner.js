@@ -591,8 +591,10 @@ async function managerView(pool, userId) {
         isWorkDay: dayInfo[0].is_work_day,
       },
       actions: monthActions,
-      clients: { ...clientsLine, pct: pct(clients, clientsLine.quota) },
-      deals: { ...dealsLine, pct: pct(deals, dealsLine.quota) },
+      // Беремо вже порахований рядок зі списку, а не збираємо другий такий
+      // самий: у ньому вже є і відсоток, і скільки лишилось.
+      clients: lines.find(l => l.key === 'clients'),
+      deals: lines.find(l => l.key === 'deals'),
       // Усі пункти плану одним списком — для шкали й розбивки під нею.
       lines,
       overall: {
