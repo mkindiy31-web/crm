@@ -341,10 +341,6 @@ CREATE INDEX IF NOT EXISTS idx_content_ideas_free ON content_ideas(archived_at, 
 -- має потрапити в картку про Reels тільки тому, що та трапилась першою.
 ALTER TABLE plan_actions ADD COLUMN IF NOT EXISTS idea_channel TEXT;
 
--- Ідея, яка сидить у цій картці. Коли картку повертають у банк, звʼязок
--- рветься і тема знову стає вільною для всіх.
-ALTER TABLE plan_tasks ADD COLUMN IF NOT EXISTS idea_id INTEGER REFERENCES content_ideas(id) ON DELETE SET NULL;
-
 -- Одна картка на дошці. `plan_date` — день, на який її поставив генератор;
 -- `column_name` — де вона лежить зараз, бо менеджер пересуває картки сам.
 -- `action_id` порожній у задач, які менеджер дописав від себе: вони видно на
@@ -380,3 +376,11 @@ CREATE TABLE IF NOT EXISTS plan_tasks (
 CREATE INDEX IF NOT EXISTS idx_plan_tasks_user_week ON plan_tasks(user_id, week_key);
 CREATE INDEX IF NOT EXISTS idx_plan_tasks_user_month ON plan_tasks(user_id, month_key);
 CREATE INDEX IF NOT EXISTS idx_plan_tasks_board ON plan_tasks(user_id, column_name, plan_date);
+
+-- Ідея, яка сидить у цій картці. Коли картку повертають у банк, звʼязок
+-- рветься і тема знову стає вільною для всіх.
+--
+-- Стоїть саме тут, після CREATE TABLE plan_tasks, а не поруч із банком ідей
+-- вище: на чистій базі схема виконується згори вниз, і ALTER над таблицею,
+-- якої ще немає, валить весь запуск.
+ALTER TABLE plan_tasks ADD COLUMN IF NOT EXISTS idea_id INTEGER REFERENCES content_ideas(id) ON DELETE SET NULL;
