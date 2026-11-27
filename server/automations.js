@@ -57,6 +57,11 @@ const REGISTRY = {
     note: 'Понеділок: що зробила агенція за минулий тиждень',
     defaults: { weekday: 1, hour: 9, minute: 0 },
   },
+  'planner-daily': {
+    title: 'Планер: вечірній звіт',
+    note: 'Щодня о 20:00: хто що закрив за день і відсоток до плану',
+    defaults: { hour: 20, minute: 0 },
+  },
 };
 
 const LOG_KEEP_DAYS = 90;

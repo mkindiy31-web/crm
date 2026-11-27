@@ -736,6 +736,64 @@
 
     .confirm-btns { flex-wrap: wrap; }
   }
+
+  /* ═══════════════ ПЛАНЕР ═══════════════ */
+  .pl-wrap { padding: 20px 24px 40px; }
+  .pl-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; margin-bottom: 22px; }
+  .pl-card { background: var(--card-bg); border: 1px solid var(--border); padding: 14px 16px; }
+  .pl-card-label { font-size: 10px; letter-spacing: .1em; text-transform: uppercase; color: var(--text-m); font-weight: 700; }
+  .pl-card-value { font-size: 26px; font-weight: 700; color: var(--accent-b); margin: 6px 0 2px; line-height: 1; }
+  .pl-card-sub { font-size: 11px; color: var(--text-s); }
+
+  .pl-bar { height: 6px; background: rgba(255,255,255,0.07); margin-top: 10px; overflow: hidden; }
+  .pl-bar > i { display: block; height: 100%; background: var(--accent-b); transition: width .3s; }
+  .pl-bar.ok > i { background: #50a870; }
+  .pl-bar.warn > i { background: #c9a227; }
+  .pl-bar.bad > i { background: #c05050; }
+
+  .pl-board { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; align-items: start; }
+  .pl-col { background: var(--bg2); border: 1px solid var(--border); min-height: 180px; display: flex; flex-direction: column; }
+  .pl-col-head { padding: 10px 14px; border-bottom: 1px solid var(--border); font-size: 11px;
+                 text-transform: uppercase; letter-spacing: .08em; font-weight: 700; color: var(--text-s);
+                 display: flex; justify-content: space-between; gap: 8px; }
+  .pl-col-body { padding: 10px; display: flex; flex-direction: column; gap: 8px; flex: 1; }
+  .pl-col.pl-over { outline: 1px dashed var(--accent); outline-offset: -3px; background: var(--card-hover); }
+
+  .pl-task { background: var(--card-bg); border: 1px solid var(--border); padding: 10px 12px;
+             font-size: 13px; color: var(--text); cursor: grab; touch-action: none; user-select: none;
+             display: flex; align-items: flex-start; gap: 8px; }
+  .pl-task:active { cursor: grabbing; }
+  .pl-task.pl-done { color: var(--text-m); text-decoration: line-through; }
+  .pl-task.pl-overdue { border-left: 3px solid #c05050; }
+  .pl-task.pl-custom { border-left: 3px solid var(--text-m); }
+  .pl-task-body { flex: 1; min-width: 0; }
+  .pl-task-meta { font-size: 10px; color: var(--text-m); margin-top: 3px; }
+  .pl-task-meta.pl-late { color: #c05050; font-weight: 700; }
+  /* Кнопки-стрілки поруч із перетягуванням: на телефоні так швидше й надійніше,
+     ніж тягнути картку через пів екрана. */
+  .pl-move { display: flex; flex-direction: column; gap: 2px; }
+  .pl-move button { background: none; border: 1px solid var(--border); color: var(--text-s);
+                    font-size: 11px; line-height: 1; padding: 3px 6px; cursor: pointer; }
+  .pl-move button:hover { color: var(--accent-b); border-color: var(--border-s); }
+  .pl-ghost { position: fixed; z-index: 9999; pointer-events: none; opacity: .9;
+              box-shadow: 0 8px 32px rgba(0,0,0,.7); transform: rotate(2deg); }
+
+  .pl-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  .pl-table th { text-align: left; font-size: 10px; text-transform: uppercase; letter-spacing: .08em;
+                 color: var(--text-m); font-weight: 700; padding: 8px 10px; border-bottom: 1px solid var(--border); }
+  .pl-table td { padding: 10px; border-bottom: 1px solid var(--border); color: var(--text); vertical-align: middle; }
+  .pl-table tr.pl-behind td { background: rgba(192,80,80,0.07); }
+  .pl-section { font-size: 10px; letter-spacing: .1em; text-transform: uppercase; color: var(--text-m);
+                font-weight: 700; margin: 26px 0 10px; }
+
+  @media (max-width: 860px) {
+    .pl-wrap { padding: 14px 12px 90px; }
+    .pl-board { grid-template-columns: 1fr; }
+    .pl-col { min-height: 0; }
+    .pl-card-value { font-size: 22px; }
+    .pl-table-scroll { overflow-x: auto; }
+    .pl-table { min-width: 560px; }
+  }
 </style>
 </head>
 <body>
@@ -753,6 +811,7 @@
   <div class="sidebar-item" onclick="showView('tomorrow', this)"><span class="icon">📅</span> Завдання завтра<span class="nav-badge" id="nb-tomorrow"></span></div>
   <div class="sidebar-item" onclick="showView('calendar', this)"><span class="icon">📆</span> Календар</div>
   <div class="sidebar-item" onclick="showView('todos', this)"><span class="icon">✅</span> Мої завдання<span class="nav-badge" id="nb-todos"></span></div>
+  <div class="sidebar-item" onclick="showView('planner', this)"><span class="icon">🎯</span> Планер<span class="nav-badge nav-badge-alert" id="nb-planner"></span></div>
   <div class="sidebar-item" onclick="showView('vip', this)"><span class="icon">👑</span> Постійні інвестори<span class="nav-badge" id="nb-vip"></span></div>
   <div class="sidebar-item" onclick="showView('cold', this)"><span class="icon">❄️</span> Холодна база<span class="nav-badge" id="nb-cold"></span></div>
   <div class="sidebar-item" onclick="showView('notask', this)"><span class="icon">🔕</span> Без завдань<span class="nav-badge" id="nb-notask"></span></div>
@@ -766,6 +825,7 @@
   <div id="nav-managers" style="display:none;">
     <div class="sidebar-section">Адміністрування</div>
     <div class="sidebar-item" onclick="showView('managers', this)"><span class="icon">👥</span> Менеджери</div>
+    <div class="sidebar-item" onclick="showView('plannerTeam', this)"><span class="icon">🏁</span> План команди</div>
   </div>
   <div id="nav-manager-views" style="display:none;">
     <div class="sidebar-section">Перегляд менеджерів</div>
@@ -2451,6 +2511,12 @@ function showView(view, el) {
     dayViewDate = isoToday();
     calendarViewDate = new Date();
     renderCalendarView();
+  } else if (view === 'planner') {
+    title.textContent = '🎯 Планер';
+    renderPlannerView();
+  } else if (view === 'plannerTeam') {
+    title.textContent = '🏁 План команди';
+    renderPlannerTeamView();
   } else if (view === 'stats') {
     title.textContent = '📈 Аналітика';
     renderStatsView();
@@ -6071,6 +6137,457 @@ function launchConfetti(client) {
   });
 
 })();
+
+// ═══════════════════════════════════════════
+// ПЛАНЕР
+// ═══════════════════════════════════════════
+//
+// Дошка менеджера і зведення власника. Усі цифри приходять готовими з
+// /api/planner — рахувати відсотки ще й тут означало б тримати дві формули
+// однієї норми, які з часом розійдуться.
+
+let _plData = null;        // остання відповідь /api/planner/me
+let _plTeam = null;        // остання відповідь /api/planner/overview
+const PL_COLUMNS = [
+  ['today', 'Сьогодні'],
+  ['week',  'Цей тиждень'],
+  ['done',  'Виконано'],
+];
+
+function plBarClass(pct, expected) {
+  if (pct >= 100) return 'ok';
+  if (expected != null && pct + 15 < expected) return 'bad';
+  if (pct >= 60) return '';
+  return 'warn';
+}
+
+function plBar(pct, cls) {
+  return `<div class="pl-bar ${cls || ''}"><i style="width:${Math.max(0, Math.min(100, pct))}%"></i></div>`;
+}
+
+function plCard(label, value, sub, pct, cls) {
+  return `
+    <div class="pl-card">
+      <div class="pl-card-label">${escHtml(label)}</div>
+      <div class="pl-card-value">${escHtml(String(value))}</div>
+      <div class="pl-card-sub">${escHtml(sub)}</div>
+      ${pct == null ? '' : plBar(pct, cls)}
+    </div>`;
+}
+
+// ─────────────────── сторінка менеджера ───────────────────
+
+async function renderPlannerView() {
+  const wrap = document.getElementById('board-wrap');
+  wrap.innerHTML = `<div class="pl-wrap"><div style="color:var(--text-m);font-size:13px;">Завантаження…</div></div>`;
+
+  const res = await fetch('/api/planner/me');
+  if (!res.ok) {
+    wrap.innerHTML = `<div class="pl-wrap"><div style="color:#c05050;font-size:13px;">Не вдалося завантажити планер</div></div>`;
+    return;
+  }
+  _plData = await res.json();
+  plRenderManager(wrap, _plData, null);
+}
+
+function plRenderManager(wrap, d, who) {
+  const w = d.week, m = d.month;
+  const readOnly = !!who; // власник дивиться чужу дошку — рухати картки не можна
+
+  const monthRows = m.actions.map(a => `
+    <tr>
+      <td>${escHtml(a.title)}${a.period === 'month' ? ' <span style="color:var(--text-m);font-size:10px;">(на місяць)</span>' : ''}</td>
+      <td style="text-align:right;white-space:nowrap;">${a.done} / ${a.quota}</td>
+      <td style="width:45%;">${plBar(a.pct, plBarClass(a.pct))}</td>
+      <td style="text-align:right;width:46px;color:var(--text-s);">${a.pct}%</td>
+    </tr>`).join('');
+
+  wrap.innerHTML = `
+    <div class="pl-wrap">
+      ${who ? `<div style="margin-bottom:14px;"><button class="btn btn-ghost" onclick="showView('plannerTeam', null)">← До зведення</button>
+               <span style="margin-left:10px;font-size:14px;color:var(--accent-b);font-weight:700;">${escHtml(who)}</span></div>` : ''}
+
+      <div class="pl-cards">
+        ${plCard('Угоди за місяць', `${m.deals.done} / ${m.deals.quota}`, 'рахується з воронки', m.deals.pct, plBarClass(m.deals.pct))}
+        ${plCard('Клієнти за місяць', `${m.clients.done} / ${m.clients.quota}`, 'нові ліди з CRM', m.clients.pct, plBarClass(m.clients.pct))}
+        ${plCard('Задачі тижня', `${w.done} / ${w.total}`, w.overdue ? `прострочено: ${w.overdue}` : 'усе за графіком', w.pct, plBarClass(w.pct))}
+      </div>
+
+      ${readOnly ? '' : `
+      <div style="display:flex;gap:8px;margin-bottom:14px;flex-wrap:wrap;">
+        <input id="pl-new" type="text" placeholder="Додати свою задачу на сьогодні…" maxlength="200"
+               style="flex:1;min-width:200px;padding:10px 14px;background:var(--card-bg);border:1px solid var(--border-s);color:var(--text);font-size:13px;"
+               onkeydown="if(event.key==='Enter')plAddTask()">
+        <button onclick="plAddTask()" style="padding:10px 18px;background:var(--accent-b);color:#0a0a0d;border:none;font-weight:700;font-size:12px;cursor:pointer;">+ Додати</button>
+      </div>`}
+
+      <div class="pl-board" id="pl-board">
+        ${PL_COLUMNS.map(([key, label]) => plColumnHtml(key, label, d.board[key], readOnly)).join('')}
+      </div>
+
+      <div class="pl-section">Місяць ${escHtml(m.key)}</div>
+      <div class="pl-table-scroll">
+        <table class="pl-table">
+          <thead><tr><th>Дія</th><th style="text-align:right;">Факт</th><th>Прогрес</th><th></th></tr></thead>
+          <tbody>${monthRows || `<tr><td colspan="4" style="color:var(--text-m);">Шаблон плану порожній</td></tr>`}</tbody>
+        </table>
+      </div>
+    </div>`;
+
+  if (!readOnly) plInitDrag();
+  plUpdateBadge(w.overdue);
+}
+
+function plColumnHtml(key, label, tasks, readOnly) {
+  return `
+    <div class="pl-col" data-col="${key}">
+      <div class="pl-col-head"><span>${label}</span><span>${tasks.length}</span></div>
+      <div class="pl-col-body" data-col="${key}">
+        ${tasks.map(t => plTaskHtml(t, key, readOnly)).join('') ||
+          `<div style="color:var(--text-m);font-size:12px;padding:6px 2px;">порожньо</div>`}
+      </div>
+    </div>`;
+}
+
+function plTaskHtml(t, col, readOnly) {
+  const cls = ['pl-task'];
+  if (col === 'done') cls.push('pl-done');
+  if (t.overdue && col !== 'done') cls.push('pl-overdue');
+  if (t.custom) cls.push('pl-custom');
+
+  const date = t.plan_date ? formatDateUA(String(t.plan_date).slice(0, 10)) : '';
+  const meta = t.overdue && col !== 'done'
+    ? `<div class="pl-task-meta pl-late">⚠️ прострочено · було на ${date}</div>`
+    : t.custom
+      ? `<div class="pl-task-meta">своя задача, у норму не входить</div>`
+      : `<div class="pl-task-meta">${escHtml(date)}</div>`;
+
+  // Стрілки дублюють перетягування: на телефоні перекинути картку в сусідню
+  // колонку одним дотиком швидше, ніж тягнути її через увесь екран.
+  const idx = PL_COLUMNS.findIndex(c => c[0] === col);
+  const buttons = readOnly ? '' : `
+    <div class="pl-move">
+      ${idx > 0 ? `<button onclick="plMove(${t.id}, '${PL_COLUMNS[idx - 1][0]}')" title="${PL_COLUMNS[idx - 1][1]}">↑</button>` : ''}
+      ${idx < 2 ? `<button onclick="plMove(${t.id}, '${PL_COLUMNS[idx + 1][0]}')" title="${PL_COLUMNS[idx + 1][1]}">↓</button>` : ''}
+      ${t.custom ? `<button onclick="plDeleteTask(${t.id})" title="Видалити">✕</button>` : ''}
+    </div>`;
+
+  return `
+    <div class="${cls.join(' ')}" data-task="${t.id}">
+      <div class="pl-task-body">
+        <div>${escHtml(t.title)}</div>
+        ${meta}
+      </div>
+      ${buttons}
+    </div>`;
+}
+
+function plUpdateBadge(overdue) {
+  const el = document.getElementById('nb-planner');
+  if (el) el.textContent = overdue ? String(overdue) : '';
+}
+
+async function plMove(id, column) {
+  const res = await fetch(`/api/planner/tasks/${id}/move`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ column }),
+  });
+  if (!res.ok) return showToast('❌ Не вдалося перенести задачу');
+  return renderPlannerView();
+}
+
+async function plAddTask() {
+  const el = document.getElementById('pl-new');
+  const title = el.value.trim();
+  if (!title) return;
+  const res = await fetch('/api/planner/tasks', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ title }),
+  });
+  if (!res.ok) return showToast('❌ Не вдалося додати задачу');
+  el.value = '';
+  return renderPlannerView();
+}
+
+async function plDeleteTask(id) {
+  const res = await fetch(`/api/planner/tasks/${id}`, { method: 'DELETE' });
+  if (!res.ok) return showToast('❌ Видалити можна лише власну задачу');
+  return renderPlannerView();
+}
+
+// ─────────────────── перетягування ───────────────────
+//
+// Pointer-події, тому миша і палець ідуть одним кодом. Різниця лише в тому,
+// коли перетягування починається: мишею — після кількох пікселів руху, пальцем
+// — після утримання, інакше сторінку не можна було б прокрутити.
+
+function plInitDrag() {
+  const board = document.getElementById('pl-board');
+  if (!board) return;
+
+  let st = null; // { id, el, ghost, dx, dy, from, armed, timer }
+
+  const cleanup = () => {
+    if (!st) return;
+    if (st.timer) clearTimeout(st.timer);
+    if (st.ghost) st.ghost.remove();
+    if (st.el) st.el.style.opacity = '';
+    document.querySelectorAll('.pl-col.pl-over').forEach(c => c.classList.remove('pl-over'));
+    st = null;
+  };
+
+  const arm = (e) => {
+    const rect = st.el.getBoundingClientRect();
+    st.armed = true;
+    st.dx = e.clientX - rect.left;
+    st.dy = e.clientY - rect.top;
+    st.ghost = st.el.cloneNode(true);
+    st.ghost.className = 'pl-task pl-ghost';
+    st.ghost.style.width = rect.width + 'px';
+    st.ghost.style.left = rect.left + 'px';
+    st.ghost.style.top = rect.top + 'px';
+    document.body.appendChild(st.ghost);
+    st.el.style.opacity = '.3';
+  };
+
+  board.addEventListener('pointerdown', (e) => {
+    if (e.target.closest('button')) return;
+    const card = e.target.closest('.pl-task');
+    if (!card) return;
+
+    st = {
+      id: card.dataset.task,
+      el: card,
+      from: card.closest('.pl-col').dataset.col,
+      startX: e.clientX, startY: e.clientY,
+      armed: false, timer: null, touch: e.pointerType !== 'mouse',
+    };
+    // Пальцем — утримання: інакше будь-яка спроба прокрутити список
+    // перетворювалася б на перетягування картки.
+    if (st.touch) st.timer = setTimeout(() => { if (st) arm(e); }, 250);
+  });
+
+  board.addEventListener('pointermove', (e) => {
+    if (!st) return;
+    if (!st.armed) {
+      const moved = Math.hypot(e.clientX - st.startX, e.clientY - st.startY);
+      if (st.touch) { if (moved > 12) cleanup(); return; } // поїхали скролити
+      if (moved > 6) arm(e); else return;
+    }
+    e.preventDefault();
+    st.ghost.style.left = (e.clientX - st.dx) + 'px';
+    st.ghost.style.top = (e.clientY - st.dy) + 'px';
+
+    st.ghost.style.visibility = 'hidden';
+    const under = document.elementFromPoint(e.clientX, e.clientY);
+    st.ghost.style.visibility = '';
+    const col = under && under.closest('.pl-col');
+    document.querySelectorAll('.pl-col.pl-over').forEach(c => c.classList.remove('pl-over'));
+    if (col) col.classList.add('pl-over');
+  }, { passive: false });
+
+  const finish = (e) => {
+    if (!st) return;
+    const armed = st.armed, id = st.id, from = st.from;
+    let target = null;
+    if (armed) {
+      st.ghost.style.visibility = 'hidden';
+      const under = document.elementFromPoint(e.clientX, e.clientY);
+      const col = under && under.closest('.pl-col');
+      target = col ? col.dataset.col : null;
+    }
+    cleanup();
+    if (armed && target && target !== from) plMove(id, target);
+  };
+
+  board.addEventListener('pointerup', finish);
+  board.addEventListener('pointercancel', cleanup);
+}
+
+// ─────────────────── сторінка власника ───────────────────
+
+async function renderPlannerTeamView() {
+  const wrap = document.getElementById('board-wrap');
+  wrap.innerHTML = `<div class="pl-wrap"><div style="color:var(--text-m);font-size:13px;">Завантаження…</div></div>`;
+
+  const [ovRes, tplRes] = await Promise.all([
+    fetch('/api/planner/overview'),
+    fetch('/api/planner/template'),
+  ]);
+  if (!ovRes.ok || !tplRes.ok) {
+    wrap.innerHTML = `<div class="pl-wrap"><div style="color:#c05050;font-size:13px;">Доступно лише власнику</div></div>`;
+    return;
+  }
+  _plTeam = await ovRes.json();
+  const tpl = await tplRes.json();
+
+  const d = _plTeam;
+  const behind = d.managers.filter(m => m.behind);
+
+  const rows = d.managers.map(m => `
+    <tr class="${m.behind ? 'pl-behind' : ''}">
+      <td><a href="#" onclick="plOpenManager(${m.id});return false;" style="color:var(--accent-b);text-decoration:none;">${escHtml(m.name)}</a></td>
+      <td style="white-space:nowrap;">${m.week.done} / ${m.week.total}</td>
+      <td style="width:18%;">${plBar(m.week.pct, plBarClass(m.week.pct))}</td>
+      <td style="width:18%;">${plBar(m.month.pct, plBarClass(m.month.pct, d.expectedPct))}</td>
+      <td style="text-align:right;">${m.month.pct}%</td>
+      <td style="text-align:right;">${m.clients.done} / ${m.clients.quota}</td>
+      <td style="text-align:right;">${m.deals.done} / ${m.deals.quota}</td>
+      <td style="text-align:right;color:${m.week.overdue ? '#c05050' : 'var(--text-m)'};font-weight:${m.week.overdue ? '700' : '400'};">${m.week.overdue || '—'}</td>
+    </tr>`).join('');
+
+  wrap.innerHTML = `
+    <div class="pl-wrap">
+      <div class="pl-cards">
+        ${plCard('Менеджерів', d.managers.length, 'активних в агенції', null)}
+        ${plCard('Мало б бути зроблено', d.expectedPct + '%', `минуло робочих днів місяця`, d.expectedPct)}
+        ${plCard('Відстають', behind.length, behind.length ? behind.map(m => m.name).join(', ') : 'усі в графіку', null)}
+      </div>
+
+      <div class="pl-section">Виконання за тиждень ${escHtml(d.calendar.week_key)}</div>
+      ${plChart(d.managers.map(m => ({ name: m.name, pct: m.week.pct })))}
+
+      <div class="pl-section">Виконання за місяць ${escHtml(d.calendar.month_key)}</div>
+      ${plChart(d.managers.map(m => ({ name: m.name, pct: m.month.pct })), d.expectedPct)}
+
+      <div class="pl-section">Менеджери</div>
+      <div class="pl-table-scroll">
+        <table class="pl-table">
+          <thead><tr>
+            <th>Менеджер</th><th>Тиждень</th><th>Тиждень</th><th>Місяць</th><th style="text-align:right;">%</th>
+            <th style="text-align:right;">Клієнти</th><th style="text-align:right;">Угоди</th><th style="text-align:right;">Борг</th>
+          </tr></thead>
+          <tbody>${rows || `<tr><td colspan="8" style="color:var(--text-m);">Немає активних менеджерів</td></tr>`}</tbody>
+        </table>
+      </div>
+
+      <div class="pl-section">Ціль агенції</div>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;margin-bottom:8px;">
+        <label style="font-size:11px;color:var(--text-s);">Угод на місяць<br>
+          <input id="pl-goal-deals" type="number" min="1" value="${tpl.settings.deals_per_month}"
+                 style="width:90px;margin-top:4px;padding:8px 10px;background:var(--card-bg);border:1px solid var(--border-s);color:var(--text);font-size:13px;"></label>
+        <label style="font-size:11px;color:var(--text-s);">Клієнтів на місяць<br>
+          <input id="pl-goal-clients" type="number" min="1" value="${tpl.settings.clients_per_month}"
+                 style="width:110px;margin-top:4px;padding:8px 10px;background:var(--card-bg);border:1px solid var(--border-s);color:var(--text);font-size:13px;"></label>
+        <div style="font-size:11px;color:var(--text-s);">Робочі дні<br>
+          <div id="pl-workdays" style="display:flex;gap:4px;margin-top:4px;">
+            ${['Пн','Вт','Ср','Чт','Пт','Сб','Нд'].map((n, i) => `
+              <label style="display:flex;align-items:center;gap:3px;padding:6px 8px;background:var(--card-bg);border:1px solid var(--border-s);cursor:pointer;">
+                <input type="checkbox" value="${i + 1}" ${tpl.settings.work_days.includes(i + 1) ? 'checked' : ''}>${n}
+              </label>`).join('')}
+          </div>
+        </div>
+        <button onclick="plSaveSettings()" style="padding:9px 18px;background:var(--accent-b);color:#0a0a0d;border:none;font-weight:700;font-size:12px;cursor:pointer;">Зберегти ціль</button>
+      </div>
+
+      <div class="pl-section">Шаблон плану</div>
+      <div style="font-size:11px;color:var(--text-m);margin-bottom:10px;max-width:620px;">
+        Норми, з яких щотижня збирається дошка кожного менеджера. Тижнева норма ділиться по робочих днях,
+        місячна висить до кінця місяця. Прибрана дія не стирається — вона перестає видаватись, а вже закриті
+        задачі лишаються в підсумках.
+      </div>
+      <div id="pl-tpl-rows">${tpl.actions.filter(a => a.active).map(plTplRow).join('')}</div>
+      <div style="display:flex;gap:8px;margin-top:10px;">
+        <button onclick="plAddTplRow()" style="padding:9px 16px;background:none;border:1px solid var(--border-s);color:var(--text);font-size:12px;cursor:pointer;">+ Дія</button>
+        <button onclick="plSaveTemplate()" style="padding:9px 18px;background:var(--accent-b);color:#0a0a0d;border:none;font-weight:700;font-size:12px;cursor:pointer;">Зберегти шаблон</button>
+      </div>
+    </div>`;
+}
+
+// Простий стовпчиковий графік без бібліотек: у проєкті їх немає ніде, і заради
+// семи прямокутників тягнути залежність немає сенсу.
+function plChart(items, expected) {
+  if (!items.length) return `<div style="color:var(--text-m);font-size:12px;">Немає даних</div>`;
+  const W = Math.max(320, items.length * 86), H = 150, pad = 26, bw = (W - pad * 2) / items.length;
+
+  const bars = items.map((it, i) => {
+    const h = Math.round((Math.min(100, it.pct) / 100) * (H - pad - 20));
+    const x = pad + i * bw + bw * 0.18, y = H - pad - h, w = bw * 0.64;
+    const fill = it.pct >= 100 ? '#50a870' : (expected != null && it.pct + 15 < expected) ? '#c05050' : it.pct >= 60 ? '#b0b0c4' : '#c9a227';
+    const short = it.name.length > 11 ? it.name.slice(0, 10) + '…' : it.name;
+    return `
+      <rect x="${x}" y="${y}" width="${w}" height="${Math.max(h, 1)}" fill="${fill}" />
+      <text x="${x + w / 2}" y="${y - 5}" fill="#848494" font-size="10" text-anchor="middle">${it.pct}%</text>
+      <text x="${x + w / 2}" y="${H - pad + 14}" fill="#848494" font-size="10" text-anchor="middle">${escHtml(short)}</text>`;
+  }).join('');
+
+  const line = expected == null ? '' : (() => {
+    const y = H - pad - Math.round((Math.min(100, expected) / 100) * (H - pad - 20));
+    return `<line x1="${pad}" y1="${y}" x2="${W - pad}" y2="${y}" stroke="#848494" stroke-dasharray="4 4" stroke-width="1" />
+            <text x="${W - pad}" y="${y - 4}" fill="#848494" font-size="9" text-anchor="end">план на сьогодні ${expected}%</text>`;
+  })();
+
+  return `<div style="overflow-x:auto;"><svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" style="max-width:100%;">
+    <line x1="${pad}" y1="${H - pad}" x2="${W - pad}" y2="${H - pad}" stroke="rgba(255,255,255,0.1)" />
+    ${line}${bars}
+  </svg></div>`;
+}
+
+async function plOpenManager(id) {
+  const wrap = document.getElementById('board-wrap');
+  const res = await fetch(`/api/planner/manager/${id}`);
+  if (!res.ok) return showToast('❌ Не вдалося відкрити дошку менеджера');
+  const d = await res.json();
+  document.getElementById('page-title').textContent = '🏁 ' + d.manager.name;
+  plRenderManager(wrap, d, d.manager.name);
+}
+
+function plTplRow(a) {
+  return `
+    <div class="pl-tpl-row" data-id="${a && a.id ? a.id : ''}" style="display:flex;gap:8px;margin-bottom:8px;flex-wrap:wrap;align-items:center;">
+      <input class="pl-tpl-title" type="text" value="${a ? escHtml(a.title) : ''}" placeholder="Назва дії" maxlength="120"
+             style="flex:1;min-width:180px;padding:9px 12px;background:var(--card-bg);border:1px solid var(--border-s);color:var(--text);font-size:13px;">
+      <input class="pl-tpl-quota" type="number" min="1" value="${a ? a.quota : 1}"
+             style="width:80px;padding:9px 10px;background:var(--card-bg);border:1px solid var(--border-s);color:var(--text);font-size:13px;">
+      <select class="pl-tpl-period" style="padding:9px 10px;background:var(--card-bg);border:1px solid var(--border-s);color:var(--text);font-size:13px;">
+        <option value="week" ${a && a.period === 'month' ? '' : 'selected'}>на тиждень</option>
+        <option value="month" ${a && a.period === 'month' ? 'selected' : ''}>на місяць</option>
+      </select>
+      <button onclick="this.closest('.pl-tpl-row').remove()" title="Прибрати"
+              style="padding:9px 12px;background:none;border:1px solid var(--border);color:var(--text-m);font-size:12px;cursor:pointer;">✕</button>
+    </div>`;
+}
+
+function plAddTplRow() {
+  document.getElementById('pl-tpl-rows').insertAdjacentHTML('beforeend', plTplRow(null));
+}
+
+async function plSaveSettings() {
+  const workDays = [...document.querySelectorAll('#pl-workdays input:checked')].map(i => parseInt(i.value, 10));
+  const res = await fetch('/api/planner/settings', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      dealsPerMonth: parseInt(document.getElementById('pl-goal-deals').value, 10),
+      clientsPerMonth: parseInt(document.getElementById('pl-goal-clients').value, 10),
+      workDays,
+    }),
+  });
+  const data = await res.json().catch(() => null);
+  if (!res.ok) return showToast('❌ ' + ((data && data.error) || 'Не вдалося зберегти'));
+  showToast('✅ Ціль збережено');
+  renderPlannerTeamView();
+}
+
+async function plSaveTemplate() {
+  const actions = [...document.querySelectorAll('.pl-tpl-row')].map(row => ({
+    id: row.dataset.id || null,
+    title: row.querySelector('.pl-tpl-title').value,
+    quota: row.querySelector('.pl-tpl-quota').value,
+    period: row.querySelector('.pl-tpl-period').value,
+  }));
+  const res = await fetch('/api/planner/template', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ actions }),
+  });
+  const data = await res.json().catch(() => null);
+  if (!res.ok) return showToast('❌ ' + ((data && data.error) || 'Не вдалося зберегти'));
+  showToast('✅ Шаблон збережено');
+  renderPlannerTeamView();
+}
 
 // ═══════════════════════════════════════════
 // TELEGRAM NOTIFICATIONS

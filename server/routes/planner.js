@@ -1,0 +1,171 @@
+const express = require('express');
+const { pool } = require('../db');
+const planner = require('../planner');
+
+const router = express.Router();
+
+// ───────────────────────────── менеджер ─────────────────────────────
+
+// Усе, що потрібно сторінці планера, одним запитом: дошка, тиждень, місяць.
+// Побічним ефектом видає картки на поточний тиждень, якщо їх ще немає.
+router.get('/me', async (req, res) => {
+  res.json(await planner.managerView(pool, req.user.id));
+});
+
+// Перетягування картки між колонками. `moved_at` ставиться назавжди: далі
+// автоматика цю картку в «Сьогодні» вже не піднімає.
+//
+// «Виконано» знімає позначку прострочення, але сама картка лишається в тому
+// тижні, в якому її видали, — прогрес тижня має показувати борг чесно.
+router.post('/tasks/:id/move', async (req, res) => {
+  const id = parseInt(req.params.id, 10);
+  const column = String((req.body || {}).column || '');
+  if (!['today', 'week', 'done'].includes(column)) {
+    return res.status(400).json({ error: 'Невідома колонка' });
+  }
+
+  const { rows } = await pool.query(
+    `UPDATE plan_tasks
+     SET column_name = $1,
+         moved_at = now(),
+         completed_at = CASE WHEN $1 = 'done' THEN now() ELSE NULL END,
+         overdue = CASE WHEN $1 = 'done' THEN false ELSE overdue END
+     WHERE id = $2 AND user_id = $3
+     RETURNING id, title, column_name, overdue, completed_at`,
+    [column, id, req.user.id]
+  );
+  if (!rows.length) return res.status(404).json({ error: 'Задачу не знайдено' });
+  res.json(rows[0]);
+});
+
+// Своя задача поза нормою. У прогрес не зараховується: інакше план можна було б
+// закрити, вигадавши собі десять справ.
+router.post('/tasks', async (req, res) => {
+  const title = String((req.body || {}).title || '').trim();
+  if (!title) return res.status(400).json({ error: 'Назва задачі не може бути порожньою' });
+
+  const cal = await planner.calendarNow(pool);
+  const { rows } = await pool.query(
+    `INSERT INTO plan_tasks (user_id, title, period, week_key, month_key, plan_date, column_name, custom, moved_at)
+     VALUES ($1, $2, 'week', $3, $4, $5::date, 'today', true, now())
+     RETURNING id, title, column_name, plan_date, custom, overdue, completed_at`,
+    [req.user.id, title.slice(0, 200), cal.week_key, cal.month_key, cal.today]
+  );
+  res.status(201).json(rows[0]);
+});
+
+// Видалити можна лише свою дописану задачу. Картку з норми прибрати не можна —
+// це не задача, це план, і її відсутність має бути видно.
+router.delete('/tasks/:id', async (req, res) => {
+  const { rowCount } = await pool.query(
+    `DELETE FROM plan_tasks WHERE id = $1 AND user_id = $2 AND custom`,
+    [req.params.id, req.user.id]
+  );
+  if (!rowCount) return res.status(404).json({ error: 'Можна видаляти лише власні задачі' });
+  res.status(204).end();
+});
+
+// ───────────────────────────── власник ─────────────────────────────
+
+function requireAdmin(req, res, next) {
+  if (req.user.role !== 'admin') return res.status(403).json({ error: 'Доступ заборонено' });
+  next();
+}
+
+router.get('/overview', requireAdmin, async (req, res) => {
+  res.json(await planner.overview(pool));
+});
+
+// Дошка конкретного менеджера очима власника — щоб побачити, що саме стоїть,
+// а не тільки відсоток.
+router.get('/manager/:id', requireAdmin, async (req, res) => {
+  const id = parseInt(req.params.id, 10);
+  const { rows } = await pool.query('SELECT id, display_name FROM users WHERE id = $1', [id]);
+  if (!rows.length) return res.status(404).json({ error: 'Менеджера не знайдено' });
+  const view = await planner.managerView(pool, id);
+  res.json({ ...view, manager: { id: rows[0].id, name: rows[0].display_name } });
+});
+
+router.get('/template', requireAdmin, async (req, res) => {
+  res.json({
+    settings: await planner.getSettings(pool),
+    actions: await planner.getActions(pool, { includeInactive: true }),
+  });
+});
+
+router.put('/settings', requireAdmin, async (req, res) => {
+  const b = req.body || {};
+  const deals = parseInt(b.dealsPerMonth, 10);
+  const clients = parseInt(b.clientsPerMonth, 10);
+  const days = Array.isArray(b.workDays)
+    ? [...new Set(b.workDays.map(Number).filter(d => d >= 1 && d <= 7))].sort()
+    : null;
+
+  if (!(deals > 0) || !(clients > 0)) {
+    return res.status(400).json({ error: 'Цілі мають бути більші за нуль' });
+  }
+  if (!days || !days.length) {
+    return res.status(400).json({ error: 'Має бути хоча б один робочий день' });
+  }
+
+  await pool.query(
+    `UPDATE plan_settings
+     SET deals_per_month = $1, clients_per_month = $2, work_days = $3::int[], updated_at = now()
+     WHERE id = 1`,
+    [deals, clients, days]
+  );
+  res.json(await planner.getSettings(pool));
+});
+
+// Шаблон зберігається цілком, одним списком. Дія, якої в списку більше немає,
+// не видаляється, а гаситься: видалення рядка забрало б із собою `action_id`
+// у вже закритих картках, і місячний підсумок за минулі тижні поїхав би.
+router.put('/template', requireAdmin, async (req, res) => {
+  const list = Array.isArray((req.body || {}).actions) ? req.body.actions : null;
+  if (!list) return res.status(400).json({ error: 'Очікується список дій' });
+
+  const clean = [];
+  for (const [i, a] of list.entries()) {
+    const title = String(a.title || '').trim();
+    const quota = parseInt(a.quota, 10);
+    const period = a.period === 'month' ? 'month' : 'week';
+    if (!title) return res.status(400).json({ error: 'У дії має бути назва' });
+    if (!(quota > 0)) return res.status(400).json({ error: `Норма для «${title}» має бути більша за нуль` });
+    clean.push({ id: parseInt(a.id, 10) || null, title: title.slice(0, 120), quota, period, sort: i + 1 });
+  }
+
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const keep = [];
+    for (const a of clean) {
+      if (a.id) {
+        const { rowCount } = await client.query(
+          `UPDATE plan_actions SET title = $1, quota = $2, period = $3, sort_order = $4, active = true
+           WHERE id = $5`,
+          [a.title, a.quota, a.period, a.sort, a.id]
+        );
+        if (rowCount) { keep.push(a.id); continue; }
+      }
+      const { rows } = await client.query(
+        `INSERT INTO plan_actions (title, quota, period, sort_order) VALUES ($1, $2, $3, $4) RETURNING id`,
+        [a.title, a.quota, a.period, a.sort]
+      );
+      keep.push(rows[0].id);
+    }
+    await client.query(
+      `UPDATE plan_actions SET active = false WHERE active AND NOT (id = ANY($1::int[]))`,
+      [keep]
+    );
+    await client.query('COMMIT');
+  } catch (err) {
+    await client.query('ROLLBACK');
+    throw err;
+  } finally {
+    client.release();
+  }
+
+  res.json(await planner.getActions(pool, { includeInactive: true }));
+});
+
+module.exports = router;

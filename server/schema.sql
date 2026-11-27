@@ -252,3 +252,87 @@ CREATE TABLE IF NOT EXISTS pending_source_fixes (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS idx_pending_source_fixes_user ON pending_source_fixes(user_id, created_at);
+
+-- ───────────────────────── Планер менеджера ─────────────────────────
+--
+-- Місячна ціль агенції та дії, якими її добирають. Факт по клієнтах і
+-- угодах сюди не пишеться: його рахують з `events`, як це вже роблять
+-- аналітика і weeklyBrief.js — друга копія цифри розійшлася б з першою.
+
+-- Ціль, однакова для всіх менеджерів. Рядок завжди один (id = 1), бо
+-- агенція ставить план командою, а не кожному окремо; коли знадобиться
+-- особиста ціль, сюди додасться user_id і рядок на менеджера.
+CREATE TABLE IF NOT EXISTS plan_settings (
+  id INTEGER PRIMARY KEY DEFAULT 1 CHECK (id = 1),
+  deals_per_month INTEGER NOT NULL DEFAULT 2,
+  clients_per_month INTEGER NOT NULL DEFAULT 30,
+  -- Робочі дні тижня в нотації ISO: 1 = понеділок … 7 = неділя. Саме по цих
+  -- днях розкладається тижнева норма.
+  work_days INTEGER[] NOT NULL DEFAULT '{1,2,3,4,5}',
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+INSERT INTO plan_settings (id) VALUES (1) ON CONFLICT (id) DO NOTHING;
+
+-- Шаблон плану: що саме менеджер робить і скільки разів. Власник редагує
+-- його в інтерфейсі. `period` каже, за який строк діє норма, і цим же
+-- визначає, як задача потрапляє на дошку: тижнева ріжеться по робочих днях,
+-- місячна висить до кінця місяця.
+CREATE TABLE IF NOT EXISTS plan_actions (
+  id SERIAL PRIMARY KEY,
+  title TEXT NOT NULL,
+  quota INTEGER NOT NULL CHECK (quota > 0),
+  period TEXT NOT NULL CHECK (period IN ('week', 'month')),
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  active BOOLEAN NOT NULL DEFAULT true,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_plan_actions_active ON plan_actions(active, sort_order);
+
+-- Стартовий шаблон, щоб планер не відкривався порожнім. Умова дивиться на всю
+-- таблицю, а не на конкретний рядок: щойно власник щось відредагував або
+-- видалив, сюди більше нічого не доливається.
+INSERT INTO plan_actions (title, quota, period, sort_order)
+SELECT * FROM (VALUES
+  ('Пости в Threads',              5, 'week',  1),
+  ('Нові відео в Instagram',       2, 'week',  2),
+  ('Нові відео в TikTok',          2, 'week',  3),
+  ('Дзвінки по холодній базі',    10, 'week',  4),
+  ('Ексклюзивні обʼєкти',          2, 'month', 5)
+) AS v(title, quota, period, sort_order)
+WHERE NOT EXISTS (SELECT 1 FROM plan_actions);
+
+-- Одна картка на дошці. `plan_date` — день, на який її поставив генератор;
+-- `column_name` — де вона лежить зараз, бо менеджер пересуває картки сам.
+-- `action_id` порожній у задач, які менеджер дописав від себе: вони видно на
+-- дошці, але в норму не зараховуються.
+CREATE TABLE IF NOT EXISTS plan_tasks (
+  id SERIAL PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  action_id INTEGER REFERENCES plan_actions(id) ON DELETE SET NULL,
+  title TEXT NOT NULL,
+  -- Копія періоду дії на момент створення задачі. Саме копія, а не JOIN:
+  -- норму можна перевести з тижневої на місячну, і тоді вже видані картки
+  -- мусять лишитися в тому тижні, в якому їх видали.
+  period TEXT NOT NULL DEFAULT 'week' CHECK (period IN ('week', 'month')),
+  -- ISO-тиждень, до якого належить задача ('2026-W48'), і місяць ('2026-11').
+  -- Зберігаються готовими рядками, щоб прогрес рахувався одним GROUP BY і не
+  -- залежав від того, як кожен запит порахує межі тижня.
+  week_key TEXT NOT NULL,
+  month_key TEXT NOT NULL,
+  plan_date DATE NOT NULL,
+  column_name TEXT NOT NULL DEFAULT 'week' CHECK (column_name IN ('today', 'week', 'done')),
+  -- Ставиться, коли задача не виконана до кінця свого дня. Картка повертається
+  -- в «Цей тиждень» з позначкою, а не зникає: менеджер має поставити її собі
+  -- наново протягом тижня.
+  overdue BOOLEAN NOT NULL DEFAULT false,
+  custom BOOLEAN NOT NULL DEFAULT false,
+  -- Проставляється, щойно менеджер сам пересунув картку. Поки порожнє,
+  -- картку можна автоматично піднімати в «Сьогодні» у її день; після —
+  -- вона лишається там, куди її поклали, і автоматика її не чіпає.
+  moved_at TIMESTAMPTZ,
+  completed_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_plan_tasks_user_week ON plan_tasks(user_id, week_key);
+CREATE INDEX IF NOT EXISTS idx_plan_tasks_user_month ON plan_tasks(user_id, month_key);
+CREATE INDEX IF NOT EXISTS idx_plan_tasks_board ON plan_tasks(user_id, column_name, plan_date);

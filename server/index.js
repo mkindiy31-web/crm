@@ -12,6 +12,7 @@ const { seedAdmin } = require('./seed');
 const auto = require('./automations');
 const { checkAndNudgeStale } = require('./staleNudge');
 const { checkAndSendWeeklyBrief } = require('./weeklyBrief');
+const { checkAndSendPlannerDigest } = require('./plannerBrief');
 const { checkAndSendBackup } = require('./dbBackup');
 const { checkAndNotifyAll, checkAndSendDailyDigest, checkAndSendMorningBrief, checkAndSendClientTaskDigest, reRegisterAllWebhooks } = require('./telegram');
 const auth = require('./auth');
@@ -29,6 +30,7 @@ const statsRouter = require('./routes/stats');
 const automationsRouter = require('./routes/automations');
 const backupRouter = require('./routes/backup');
 const todosRouter = require('./routes/todos');
+const plannerRouter = require('./routes/planner');
 
 const app = express();
 app.set('trust proxy', 1);
@@ -58,6 +60,9 @@ app.use('/api/clients', auth.requireAuth, clientsRouter);
 app.use('/api/owners', auth.requireAuth, ownersRouter);
 app.use('/api/notifications', auth.requireAuth, notificationsRouter);
 app.use('/api/todos', auth.requireAuth, todosRouter);
+// Перевірка на адміна сидить усередині роутера, а не тут: частина маршрутів
+// планера належить менеджеру, частина — лише власнику.
+app.use('/api/planner', auth.requireAuth, plannerRouter);
 app.use('/api/admin/managers', auth.requireAuth, auth.requireAdmin, managersRouter);
 app.use('/api/admin/automations', auth.requireAuth, auth.requireAdmin, automationsRouter);
 app.use('/api/admin/backup', auth.requireAuth, auth.requireAdmin, backupRouter);
@@ -105,6 +110,7 @@ async function start() {
       ['morning-brief', () => checkAndSendMorningBrief(pool), 'Morning brief failed'],
       ['stale-nudge', () => checkAndNudgeStale(pool), 'Stale listing nudge failed'],
       ['weekly-owner', () => checkAndSendWeeklyBrief(pool), 'Weekly owner brief failed'],
+      ['planner-daily', () => checkAndSendPlannerDigest(pool), 'Planner daily digest failed'],
       ['db-backup', () => checkAndSendBackup(pool), 'Database backup failed'],
       ['client-task-digest', () => checkAndSendClientTaskDigest(pool), 'Client task digest failed'],
       ['source-fix-reminder', () => checkAndRemindSourceFixes(pool), 'Source fix reminder check failed'],

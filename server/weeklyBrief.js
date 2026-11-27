@@ -10,6 +10,7 @@ const security = require('./security');
 const { sendTelegramMessage, kyivNowParts } = require('./telegram');
 const { DEAL_STAGE_ID, commissionOf } = require('./stages');
 const { money } = require('./pult');
+const planner = require('./planner');
 
 const KEY = 'weekly-owner';
 
@@ -94,6 +95,9 @@ async function collect(pool, bounds) {
 
   return {
     week: bounds,
+    // Виконання плану за той самий тиждень, що й решта цифр: у понеділок о
+    // девʼятій поточний тиждень ще порожній, тому дивимось на минулий.
+    planner: await planner.weekSummary(pool, bounds.week_key),
     objects: objects.rows.reduce((s, r) => s + r.n, 0),
     clients: leadsNew.rows.reduce((s, r) => s + r.n, 0),
     deals: deals.rows.length,
@@ -131,6 +135,13 @@ function briefText(d) {
       if (p.clients) parts.push(`клієнтів ${p.clients}`);
       if (p.objects) parts.push(`обʼєктів ${p.objects}`);
       lines.push(`${p.name}: ${parts.join(', ')}`);
+    }
+  }
+
+  if (d.planner && d.planner.length) {
+    lines.push('', '<b>План тижня</b>');
+    for (const p of d.planner) {
+      lines.push(`${p.name}: ${p.done} з ${p.total} (${p.pct}%)`);
     }
   }
 
