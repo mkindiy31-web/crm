@@ -287,19 +287,48 @@ CREATE TABLE IF NOT EXISTS plan_actions (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS idx_plan_actions_active ON plan_actions(active, sort_order);
+-- Чи бере ця дія ідеї з банку. Стоїть на діях про відео: взята ідея сідає в
+-- уже видану картку такої дії, а не створює ще одну — банк ідей має давати
+-- тему для зйомки, а не збільшувати план.
+ALTER TABLE plan_actions ADD COLUMN IF NOT EXISTS takes_ideas BOOLEAN NOT NULL DEFAULT false;
 
 -- Стартовий шаблон, щоб планер не відкривався порожнім. Умова дивиться на всю
 -- таблицю, а не на конкретний рядок: щойно власник щось відредагував або
 -- видалив, сюди більше нічого не доливається.
-INSERT INTO plan_actions (title, quota, period, sort_order)
+INSERT INTO plan_actions (title, quota, period, sort_order, takes_ideas)
 SELECT * FROM (VALUES
-  ('Пости в Threads',              5, 'week',  1),
-  ('Нові відео в Instagram',       2, 'week',  2),
-  ('Нові відео в TikTok',          2, 'week',  3),
-  ('Дзвінки по холодній базі',    10, 'week',  4),
-  ('Ексклюзивні обʼєкти',          2, 'month', 5)
-) AS v(title, quota, period, sort_order)
+  ('Пости в Threads',              5, 'week',  1, false),
+  ('Нові відео в Instagram',       2, 'week',  2, true),
+  ('Нові відео в TikTok',          2, 'week',  3, true),
+  ('Дзвінки по холодній базі',    10, 'week',  4, false),
+  ('Ексклюзивні обʼєкти',          2, 'month', 5, false)
+) AS v(title, quota, period, sort_order, takes_ideas)
 WHERE NOT EXISTS (SELECT 1 FROM plan_actions);
+
+-- ── Банк ідей для відео ──
+--
+-- Спільний на всю агенцію: власник (або скрипт, що розбирає аналітику) кидає
+-- сюди теми, менеджери розбирають. Взята ідея зникає зі списку в усіх, щоб
+-- двоє не зняли одне й те саме.
+--
+-- Жодних персональних даних: тільки текст теми й хто її взяв.
+CREATE TABLE IF NOT EXISTS video_ideas (
+  id SERIAL PRIMARY KEY,
+  text TEXT NOT NULL,
+  -- Звідки тема: 'manual' — руками в інтерфейсі, інше значення лишає слід
+  -- того, який саме розбір аналітики її підказав.
+  source TEXT NOT NULL DEFAULT 'manual',
+  created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  taken_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  taken_at TIMESTAMPTZ,
+  archived_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_video_ideas_free ON video_ideas(archived_at, taken_by, created_at);
+
+-- Ідея, яка сидить у цій картці. Коли картку повертають у банк, звʼязок
+-- рветься і тема знову стає вільною для всіх.
+ALTER TABLE plan_tasks ADD COLUMN IF NOT EXISTS idea_id INTEGER REFERENCES video_ideas(id) ON DELETE SET NULL;
 
 -- Одна картка на дошці. `plan_date` — день, на який її поставив генератор;
 -- `column_name` — де вона лежить зараз, бо менеджер пересуває картки сам.

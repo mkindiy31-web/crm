@@ -77,7 +77,7 @@ async function getSettings(pool) {
 
 async function getActions(pool, { includeInactive = false } = {}) {
   const { rows } = await pool.query(
-    `SELECT id, title, quota, period, sort_order, active
+    `SELECT id, title, quota, period, sort_order, active, takes_ideas
      FROM plan_actions
      ${includeInactive ? '' : 'WHERE active'}
      ORDER BY sort_order, id`
@@ -211,6 +211,114 @@ async function markOverdue(pool, userId, cal) {
   );
 }
 
+// ───────────────────────────── банк ідей ─────────────────────────────
+
+// Вільні теми бачать усі — це спільна черга, а не особистий список.
+async function freeIdeas(pool, limit = 100) {
+  const { rows } = await pool.query(
+    `SELECT i.id, i.text, i.source, i.created_at, u.display_name AS author
+     FROM video_ideas i
+     LEFT JOIN users u ON u.id = i.created_by
+     WHERE i.archived_at IS NULL AND i.taken_by IS NULL
+     ORDER BY i.created_at DESC
+     LIMIT $1`,
+    [limit]
+  );
+  return rows;
+}
+
+// Менеджер бере тему. Вона сідає в найближчу невиконану картку дії, яка
+// позначена як така, що бере ідеї, — тобто заповнює наявну норму, а не додає
+// роботи понад план. Якщо вільних карток немає, беремо чесну відмову: отже,
+// усі відео цього тижня вже мають теми.
+//
+// Усе в одній транзакції: дві людини можуть натиснути «взяти» одночасно, і
+// тема має дістатися рівно одній.
+async function takeIdea(pool, userId, ideaId) {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+
+    const { rows: got } = await client.query(
+      `UPDATE video_ideas SET taken_by = $1, taken_at = now()
+       WHERE id = $2 AND taken_by IS NULL AND archived_at IS NULL
+       RETURNING id, text`,
+      [userId, ideaId]
+    );
+    if (!got.length) {
+      await client.query('ROLLBACK');
+      return { ok: false, error: 'Цю ідею вже хтось узяв' };
+    }
+
+    const cal = await calendarNow(pool);
+    const { rows: slot } = await client.query(
+      `SELECT t.id FROM plan_tasks t
+       JOIN plan_actions a ON a.id = t.action_id
+       WHERE t.user_id = $1 AND a.takes_ideas AND t.idea_id IS NULL
+         AND t.column_name <> 'done' AND NOT t.custom
+         AND (t.week_key = $2 OR t.month_key = $3)
+       ORDER BY t.overdue DESC, t.plan_date, t.id
+       LIMIT 1`,
+      [userId, cal.week_key, cal.month_key]
+    );
+    if (!slot.length) {
+      await client.query('ROLLBACK');
+      return { ok: false, error: 'Усі відео на цей період уже мають теми' };
+    }
+
+    const { rows: task } = await client.query(
+      `UPDATE plan_tasks
+       SET idea_id = $1, title = 'Відео: ' || $2, moved_at = now()
+       WHERE id = $3
+       RETURNING id, title, column_name, plan_date, overdue, custom, idea_id`,
+      [got[0].id, got[0].text, slot[0].id]
+    );
+
+    await client.query('COMMIT');
+    return { ok: true, task: task[0] };
+  } catch (err) {
+    await client.query('ROLLBACK');
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
+// Повернути тему в банк: картка знову стає звичайною нормою, ідея — вільною.
+async function returnIdea(pool, userId, taskId) {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const { rows } = await client.query(
+      `SELECT t.id, t.idea_id, a.title AS action_title
+       FROM plan_tasks t LEFT JOIN plan_actions a ON a.id = t.action_id
+       WHERE t.id = $1 AND t.user_id = $2 AND t.idea_id IS NOT NULL`,
+      [taskId, userId]
+    );
+    if (!rows.length) {
+      await client.query('ROLLBACK');
+      return { ok: false, error: 'У цій картці немає ідеї' };
+    }
+    const t = rows[0];
+
+    await client.query(
+      `UPDATE plan_tasks SET idea_id = NULL, title = $1 WHERE id = $2`,
+      [t.action_title || 'Відео', t.id]
+    );
+    await client.query(
+      `UPDATE video_ideas SET taken_by = NULL, taken_at = NULL WHERE id = $1`,
+      [t.idea_id]
+    );
+    await client.query('COMMIT');
+    return { ok: true };
+  } catch (err) {
+    await client.query('ROLLBACK');
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
 // ───────────────────────────── факт із CRM ─────────────────────────────
 
 // Клієнти і угоди за період — з тієї самої таблиці, що й аналітика. `events`
@@ -245,7 +353,7 @@ async function managerView(pool, userId) {
   const actions = await getActions(pool);
 
   const { rows: tasks } = await pool.query(
-    `SELECT id, action_id, title, period, plan_date, column_name, overdue, custom, completed_at
+    `SELECT id, action_id, title, period, plan_date, column_name, overdue, custom, completed_at, idea_id
      FROM plan_tasks
      WHERE user_id = $1 AND (week_key = $2 OR (period = 'month' AND month_key = $3))
      ORDER BY overdue DESC, plan_date, id`,
@@ -284,10 +392,15 @@ async function managerView(pool, userId) {
     calendar: cal,
     settings,
     board: {
+      ideas: await freeIdeas(pool),
       today: tasks.filter(t => t.column_name === 'today'),
       week: tasks.filter(t => t.column_name === 'week'),
       done: tasks.filter(t => t.column_name === 'done'),
     },
+    // Чи є куди покласти тему. Якщо ні, інтерфейс скаже це наперед, а не після
+    // того, як менеджер перетягне картку й отримає відмову.
+    ideaSlots: tasks.filter(t => t.idea_id === null && !t.custom && t.column_name !== 'done'
+      && actions.some(a => a.id === t.action_id && a.takes_ideas)).length,
     week: {
       key: cal.week_key,
       done: weekDone,
@@ -431,6 +544,6 @@ async function weekSummary(pool, weekKey) {
 
 module.exports = {
   calendarNow, getSettings, getActions, ensureTasks, markOverdue, promoteToday,
-  weekSummary, refreshAll,
+  weekSummary, refreshAll, freeIdeas, takeIdea, returnIdea,
   managerView, overview, crmFacts, spreadOverDays, monthlyQuota, workDayCount, pct,
 };

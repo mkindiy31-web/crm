@@ -65,12 +65,65 @@ router.delete('/tasks/:id', async (req, res) => {
   res.status(204).end();
 });
 
+// ───────────────────────────── банк ідей ─────────────────────────────
+
+router.get('/ideas', async (req, res) => {
+  res.json(await planner.freeIdeas(pool));
+});
+
+// Беруть ідею менеджери, кладуть — власник. Логіка відмов усередині:
+// тему могли щойно забрати, або всі відео на цей період уже мають теми.
+router.post('/ideas/:id/take', async (req, res) => {
+  const r = await planner.takeIdea(pool, req.user.id, parseInt(req.params.id, 10));
+  if (!r.ok) return res.status(409).json({ error: r.error });
+  res.json(r.task);
+});
+
+router.post('/tasks/:id/return-idea', async (req, res) => {
+  const r = await planner.returnIdea(pool, req.user.id, parseInt(req.params.id, 10));
+  if (!r.ok) return res.status(404).json({ error: r.error });
+  res.status(204).end();
+});
+
 // ───────────────────────────── власник ─────────────────────────────
 
 function requireAdmin(req, res, next) {
   if (req.user.role !== 'admin') return res.status(403).json({ error: 'Доступ заборонено' });
   next();
 }
+
+// Ідеї кладуться пачкою: рядок тексту — одна тема. Так результат розбору
+// аналітики можна просто вставити в поле, не клацаючи по одній.
+router.post('/ideas', requireAdmin, async (req, res) => {
+  const raw = String((req.body || {}).text || '');
+  const source = String((req.body || {}).source || 'manual').slice(0, 40);
+  const items = raw
+    .split('\n')
+    .map(s => s.replace(/^\s*(?:[-–—*•]|\d+[.)])\s*/, '').trim()) // знімаємо марковання списку
+    .filter(Boolean)
+    .slice(0, 200);
+
+  if (!items.length) return res.status(400).json({ error: 'Порожній список ідей' });
+
+  const values = items.map((_, i) => `($${i * 3 + 1}, $${i * 3 + 2}, $${i * 3 + 3})`).join(',');
+  const params = items.flatMap(t => [t.slice(0, 500), source, req.user.id]);
+  const { rows } = await pool.query(
+    `INSERT INTO video_ideas (text, source, created_by) VALUES ${values} RETURNING id`,
+    params
+  );
+  res.status(201).json({ added: rows.length });
+});
+
+// Прибирається в архів, а не стирається: тема могла вже побувати у відео, і
+// зв'язок із карткою має пережити прибирання списку.
+router.delete('/ideas/:id', requireAdmin, async (req, res) => {
+  const { rowCount } = await pool.query(
+    `UPDATE video_ideas SET archived_at = now() WHERE id = $1 AND archived_at IS NULL`,
+    [req.params.id]
+  );
+  if (!rowCount) return res.status(404).json({ error: 'Ідею не знайдено' });
+  res.status(204).end();
+});
 
 router.get('/overview', requireAdmin, async (req, res) => {
   res.json(await planner.overview(pool));
@@ -131,7 +184,10 @@ router.put('/template', requireAdmin, async (req, res) => {
     const period = a.period === 'month' ? 'month' : 'week';
     if (!title) return res.status(400).json({ error: 'У дії має бути назва' });
     if (!(quota > 0)) return res.status(400).json({ error: `Норма для «${title}» має бути більша за нуль` });
-    clean.push({ id: parseInt(a.id, 10) || null, title: title.slice(0, 120), quota, period, sort: i + 1 });
+    clean.push({
+      id: parseInt(a.id, 10) || null, title: title.slice(0, 120), quota, period,
+      takesIdeas: !!a.takesIdeas, sort: i + 1,
+    });
   }
 
   const client = await pool.connect();
@@ -141,15 +197,17 @@ router.put('/template', requireAdmin, async (req, res) => {
     for (const a of clean) {
       if (a.id) {
         const { rowCount } = await client.query(
-          `UPDATE plan_actions SET title = $1, quota = $2, period = $3, sort_order = $4, active = true
-           WHERE id = $5`,
-          [a.title, a.quota, a.period, a.sort, a.id]
+          `UPDATE plan_actions
+           SET title = $1, quota = $2, period = $3, sort_order = $4, takes_ideas = $5, active = true
+           WHERE id = $6`,
+          [a.title, a.quota, a.period, a.sort, a.takesIdeas, a.id]
         );
         if (rowCount) { keep.push(a.id); continue; }
       }
       const { rows } = await client.query(
-        `INSERT INTO plan_actions (title, quota, period, sort_order) VALUES ($1, $2, $3, $4) RETURNING id`,
-        [a.title, a.quota, a.period, a.sort]
+        `INSERT INTO plan_actions (title, quota, period, sort_order, takes_ideas)
+         VALUES ($1, $2, $3, $4, $5) RETURNING id`,
+        [a.title, a.quota, a.period, a.sort, a.takesIdeas]
       );
       keep.push(rows[0].id);
     }
