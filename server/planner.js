@@ -365,20 +365,36 @@ async function managerView(pool, userId) {
   // інакше першого числа план виглядав би виконаним.
   const planFrom = await monthStartForPlan(pool, cal, [userId]);
   const workDaysInMonth = await workDayCount(pool, planFrom, cal.month_end, settings.work_days);
+  // Разом із виконаним тягнемо й кількість виданих карток: вона потрібна для
+  // дій, які власник уже прибрав із шаблону. Норми в них більше немає, але
+  // закрита робота не має зникати з підсумку місяця.
   const { rows: monthDone } = await pool.query(
-    `SELECT action_id, count(*)::int AS done
-     FROM plan_tasks
-     WHERE user_id = $1 AND month_key = $2 AND column_name = 'done' AND action_id IS NOT NULL
-     GROUP BY action_id`,
+    `SELECT t.action_id, a.title, a.period, a.active,
+            count(*)::int AS issued,
+            count(*) FILTER (WHERE t.column_name = 'done')::int AS done
+     FROM plan_tasks t
+     JOIN plan_actions a ON a.id = t.action_id
+     WHERE t.user_id = $1 AND t.month_key = $2 AND NOT t.custom
+     GROUP BY 1, 2, 3, 4`,
     [userId, cal.month_key]
   );
-  const doneByAction = new Map(monthDone.map(r => [r.action_id, r.done]));
+  const byAction = new Map(monthDone.map(r => [r.action_id, r]));
 
   const monthActions = actions.map(a => {
     const quota = monthlyQuota(a, workDaysInMonth, settings.work_days.length);
-    const done = doneByAction.get(a.id) || 0;
+    const done = (byAction.get(a.id) || {}).done || 0;
     return { id: a.id, title: a.title, period: a.period, quota, done, pct: pct(done, quota) };
   });
+
+  // Дії, знятi з плану посеред місяця. Знаменник у них — скільки карток
+  // устигли видати, бо норми на залишок місяця вже не існує.
+  for (const r of monthDone) {
+    if (r.active) continue;
+    monthActions.push({
+      id: r.action_id, title: r.title, period: r.period, retired: true,
+      quota: r.issued, done: r.done, pct: pct(r.done, r.issued),
+    });
+  }
 
   // Дописані задачі видно на дошці, але в норму вони не входять — ні в
   // чисельник, ні в знаменник. Інакше план закривався б вигаданими справами.

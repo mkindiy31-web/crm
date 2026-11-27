@@ -6204,7 +6204,7 @@ function plRenderManager(wrap, d, who) {
 
   const monthRows = m.actions.map(a => `
     <tr>
-      <td>${escHtml(a.title)}${a.period === 'month' ? ' <span style="color:var(--text-m);font-size:10px;">(на місяць)</span>' : ''}</td>
+      <td>${escHtml(a.title)}${a.period === 'month' ? ' <span style="color:var(--text-m);font-size:10px;">(на місяць)</span>' : ''}${a.retired ? ' <span style="color:var(--text-m);font-size:10px;">(знято з плану)</span>' : ''}</td>
       <td style="text-align:right;white-space:nowrap;">${a.done} / ${a.quota}</td>
       <td style="width:45%;">${plBar(a.pct, plBarClass(a.pct))}</td>
       <td style="text-align:right;width:46px;color:var(--text-s);">${a.pct}%</td>
