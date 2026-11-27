@@ -6757,10 +6757,15 @@ async function renderPlannerTeamView() {
       </div>
 
       <div class="pl-section">Шаблон плану</div>
-      <div style="font-size:11px;color:var(--text-m);margin-bottom:10px;max-width:620px;">
-        Норми, з яких щотижня збирається дошка кожного менеджера. Тижнева норма ділиться по робочих днях,
-        місячна висить до кінця місяця. Прибрана дія не стирається — вона перестає видаватись, а вже закриті
-        задачі лишаються в підсумках.
+      <div style="font-size:11px;color:var(--text-m);margin-bottom:12px;max-width:640px;line-height:1.6;">
+        Норми, з яких збирається дошка кожного менеджера. Будь-яка норма — і тижнева, і місячна —
+        ділиться по робочих днях: «20 постів на місяць» стає приблизно одним постом на день.
+        Якщо до кінця періоду лишилась частина днів, норма ріжеться пропорційно.<br>
+        <b style="color:var(--text-s);">💡 брати теми з банку</b> — коли менеджер візьме ідею з колонки
+        «Ідеї для відео», вона сяде саме в картку цієї дії, і та стане «Відео: &lt;тема&gt;».
+        Ставте на дії про відео. Без галочки дія працює як звичайна норма, а ідею покласти буде нікуди.<br>
+        Прибрана дія не стирається — вона перестає видаватись, а вже закриті задачі лишаються в підсумках
+        з позначкою «знято з плану».
       </div>
       <div id="pl-tpl-rows">${tpl.actions.filter(a => a.active).map(plTplRow).join('')}</div>
       <div style="display:flex;gap:8px;margin-top:10px;">
@@ -6821,7 +6826,7 @@ function plTplRow(a) {
       </select>
       <label style="display:flex;align-items:center;gap:5px;font-size:11px;color:var(--text-s);padding:9px 10px;background:var(--card-bg);border:1px solid var(--border-s);cursor:pointer;"
              title="Картки цієї дії беруть теми з банку ідей">
-        <input class="pl-tpl-ideas" type="checkbox" ${a && a.takes_ideas ? 'checked' : ''}>💡 бере ідеї
+        <input class="pl-tpl-ideas" type="checkbox" ${a && a.takes_ideas ? 'checked' : ''}>💡 брати теми з банку
       </label>
       <button onclick="this.closest('.pl-tpl-row').remove()" title="Прибрати"
               style="padding:9px 12px;background:none;border:1px solid var(--border);color:var(--text-m);font-size:12px;cursor:pointer;">✕</button>

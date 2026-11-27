@@ -162,12 +162,25 @@ async function ensureTasks(pool, userId) {
          ORDER BY 1`,
         [cal.today, cal.month_end, workDays]
       );
+      // Скільки всього робочих днів у місяці — щоб обрізок місяця отримав
+      // пропорційну частку норми, а не всю.
+      const { rows: full } = await pool.query(
+        `SELECT count(*)::int AS n
+         FROM generate_series($1::date, $2::date, interval '1 day') d
+         WHERE EXTRACT(ISODOW FROM d)::int = ANY($3::int[])`,
+        [cal.month_start, cal.month_end, workDays]
+      );
+
       if (days.length) {
         for (const action of monthly) {
-          // Норма не ріжеться пропорційно залишку місяця: місячна ціль на те й
-          // місячна, що її ставлять на весь місяць цілком. Якщо планер
-          // увімкнули 20-го, решта норми лягає на дні, які лишилися.
-          const perDay = spreadOverDays(action.quota, days.length);
+          // Планер, увімкнений 27-го, не має вимагати двадцять постів за два
+          // дні, що лишились. Норма ріжеться пропорційно залишку місяця — так
+          // само, як тижнева ріжеться на обрізку тижня.
+          const quota = days.length >= full[0].n
+            ? action.quota
+            : Math.round((action.quota * days.length) / full[0].n);
+          if (quota < 1) continue;
+          const perDay = spreadOverDays(quota, days.length);
           days.forEach((d, i) => {
             for (let k = 0; k < perDay[i]; k++) {
               rows.push([userId, action.id, action.title, 'month', d.week_key, cal.month_key, d.day]);
