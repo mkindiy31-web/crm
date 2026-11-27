@@ -305,16 +305,25 @@ SELECT * FROM (VALUES
 ) AS v(title, quota, period, sort_order, takes_ideas)
 WHERE NOT EXISTS (SELECT 1 FROM plan_actions);
 
--- ── Банк ідей для відео ──
+-- ── Банк ідей ──
 --
 -- Спільний на всю агенцію: власник (або скрипт, що розбирає аналітику) кидає
 -- сюди теми, менеджери розбирають. Взята ідея зникає зі списку в усіх, щоб
--- двоє не зняли одне й те саме.
+-- двоє не зробили одне й те саме.
 --
--- Жодних персональних даних: тільки текст теми й хто її взяв.
-CREATE TABLE IF NOT EXISTS video_ideas (
+-- Починався як банк тільки для відео, тому й стара назва таблиці. Тепер
+-- тримає теми для будь-якого каналу — Reels, Threads, пости в Instagram, —
+-- і перейменований під те, чим є.
+ALTER TABLE IF EXISTS video_ideas RENAME TO content_ideas;
+ALTER INDEX IF EXISTS idx_video_ideas_free RENAME TO idx_content_ideas_free;
+
+-- Жодних персональних даних: тільки текст теми, канал і хто її взяв.
+CREATE TABLE IF NOT EXISTS content_ideas (
   id SERIAL PRIMARY KEY,
   text TEXT NOT NULL,
+  -- Для якого каналу тема. 'any' означає «підійде будь-куди» — так само
+  -- працює і дія, яка не вибрала собі каналу.
+  channel TEXT NOT NULL DEFAULT 'any',
   -- Звідки тема: 'manual' — руками в інтерфейсі, інше значення лишає слід
   -- того, який саме розбір аналітики її підказав.
   source TEXT NOT NULL DEFAULT 'manual',
@@ -324,11 +333,17 @@ CREATE TABLE IF NOT EXISTS video_ideas (
   archived_at TIMESTAMPTZ,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
-CREATE INDEX IF NOT EXISTS idx_video_ideas_free ON video_ideas(archived_at, taken_by, created_at);
+ALTER TABLE content_ideas ADD COLUMN IF NOT EXISTS channel TEXT NOT NULL DEFAULT 'any';
+CREATE INDEX IF NOT EXISTS idx_content_ideas_free ON content_ideas(archived_at, taken_by, created_at);
+
+-- Канал, теми якого бере ця дія. Порожнє — бере будь-які. Разом із
+-- takes_ideas відповідає на питання «куди сяде ця тема»: ідея для Threads не
+-- має потрапити в картку про Reels тільки тому, що та трапилась першою.
+ALTER TABLE plan_actions ADD COLUMN IF NOT EXISTS idea_channel TEXT;
 
 -- Ідея, яка сидить у цій картці. Коли картку повертають у банк, звʼязок
 -- рветься і тема знову стає вільною для всіх.
-ALTER TABLE plan_tasks ADD COLUMN IF NOT EXISTS idea_id INTEGER REFERENCES video_ideas(id) ON DELETE SET NULL;
+ALTER TABLE plan_tasks ADD COLUMN IF NOT EXISTS idea_id INTEGER REFERENCES content_ideas(id) ON DELETE SET NULL;
 
 -- Одна картка на дошці. `plan_date` — день, на який її поставив генератор;
 -- `column_name` — де вона лежить зараз, бо менеджер пересуває картки сам.

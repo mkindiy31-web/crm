@@ -824,6 +824,19 @@
   .pl-col[data-col="ideas"] { background: rgba(176,176,196,0.04); }
   .pl-task.pl-idea { border-left: 3px solid #c9a227; cursor: pointer; }
   .pl-task.pl-has-idea { border-left: 3px solid #c9a227; }
+  /* Тема, під яку зараз немає вільної картки: видно, але не кличе натискати. */
+  .pl-task.pl-idea-blocked { opacity: .5; }
+  .pl-idea-hint { font-size: 10px; color: var(--text-m); padding: 4px 2px 7px; }
+  .pl-idea-hint-warn { color: #c9a227; }
+  /* Канал теми — кольоровою міткою, щоб список читався з одного погляду. */
+  .pl-chan { display: inline-block; font-size: 9px; font-weight: 700; letter-spacing: .04em;
+             text-transform: uppercase; padding: 1px 5px; border-radius: 3px; margin-right: 5px;
+             background: rgba(128,128,150,.18); color: var(--text-s); }
+  .pl-chan-instagram { background: rgba(214,78,138,.16); color: #d46a96; }
+  .pl-chan-reels     { background: rgba(170,86,214,.16); color: #a874d6; }
+  .pl-chan-threads   { background: rgba(128,128,150,.22); color: var(--text); }
+  .pl-chan-tiktok    { background: rgba(70,190,190,.16); color: #4fbebe; }
+  .pl-chan-youtube   { background: rgba(214,78,78,.16); color: #d46a6a; }
   .pl-col { background: var(--bg2); border: 1px solid var(--border); border-radius: 10px;
             min-height: 180px; display: flex; flex-direction: column; overflow: hidden; }
   .pl-col-head { padding: 11px 14px; border-bottom: 1px solid var(--border); font-size: 11px;
@@ -6281,11 +6294,15 @@ async function renderPlannerView() {
   const wrap = document.getElementById('board-wrap');
   wrap.innerHTML = `<div class="pl-wrap"><div style="color:var(--text-m);font-size:13px;">Завантаження…</div></div>`;
 
-  const res = await fetch('/api/planner/me');
+  const [res, chRes] = await Promise.all([
+    fetch('/api/planner/me'),
+    fetch('/api/planner/idea-channels'),
+  ]);
   if (!res.ok) {
     wrap.innerHTML = `<div class="pl-wrap"><div style="color:#c05050;font-size:13px;">Не вдалося завантажити планер</div></div>`;
     return;
   }
+  if (chRes.ok) PL_IDEA_CHANNELS = await chRes.json();
   _plData = await res.json();
   plRenderManager(wrap, _plData, null);
 }
@@ -6325,37 +6342,63 @@ function plRenderManager(wrap, d, who) {
 // хто натиснув перший, у того вона й зникає зі списку в усіх інших.
 function plIdeasColumnHtml(d, readOnly) {
   const ideas = d.board.ideas || [];
-  const slots = d.ideaSlots || 0;
+  const slots = d.ideaSlots || {};
   const isAdmin = currentUser && currentUser.role === 'admin';
 
-  const hint = readOnly ? ''
-    : slots
-      ? `<div style="font-size:10px;color:var(--text-m);padding:2px 2px 6px;">вільних карток під відео: ${slots}</div>`
-      : `<div style="font-size:10px;color:#c9a227;padding:2px 2px 6px;">усі відео цього тижня вже мають теми</div>`;
+  // Скільки взагалі вільних карток під теми. Нуль означає, що брати нема
+  // куди, і сказати це треба до натискання, а не після відмови.
+  const anyFree = slots.any || 0;
+  const hint = readOnly ? '' : (anyFree
+    ? `<div class="pl-idea-hint">вільних карток під теми: ${anyFree}</div>`
+    : `<div class="pl-idea-hint pl-idea-hint-warn">усі картки цього тижня вже мають теми</div>`);
 
   const adder = (isAdmin && !readOnly) ? `
-    <textarea id="pl-idea-text" rows="2" placeholder="Ідеї для відео, по одній у рядку…"
-      style="width:100%;padding:8px 10px;background:var(--card-bg);border:1px solid var(--border-s);color:var(--text);font-size:12px;resize:vertical;font-family:inherit;"></textarea>
-    <button onclick="plAddIdeas()" style="margin-top:6px;width:100%;padding:8px;background:var(--accent-b);color:#0a0a0d;border:none;font-weight:700;font-size:11px;cursor:pointer;">+ Додати ідеї</button>` : '';
+    <textarea id="pl-idea-text" rows="2" placeholder="Теми, по одній у рядку…"
+      style="width:100%;padding:8px 10px;background:var(--card-bg);border:1px solid var(--border-s);color:var(--text);font-size:12px;resize:vertical;font-family:inherit;border-radius:6px;"></textarea>
+    <div style="display:flex;gap:6px;margin-top:6px;">
+      <select id="pl-idea-channel" style="flex:1;min-width:0;padding:8px;background:var(--card-bg);border:1px solid var(--border-s);color:var(--text);font-size:11px;border-radius:6px;">
+        ${PL_IDEA_CHANNELS.map(c => `<option value="${c.key}">${c.key === 'any' ? 'Будь-який канал' : c.label}</option>`).join('')}
+      </select>
+      <button onclick="plAddIdeas()" style="padding:8px 12px;background:var(--accent-b);color:#0a0a0d;border:none;font-weight:700;font-size:11px;cursor:pointer;border-radius:6px;white-space:nowrap;">+ Додати</button>
+    </div>` : '';
 
-  const cards = ideas.map(i => `
-    <div class="pl-task pl-idea" data-idea="${i.id}" ${readOnly ? '' : `onclick="plTakeIdea(${i.id})"`} title="${readOnly ? '' : 'Взяти тему собі'}">
+  const cards = ideas.map(i => {
+    const ch = i.channel && i.channel !== 'any' ? i.channel : null;
+    // Тему, під яку немає вільної картки, показуємо приглушеною: натиснути
+    // можна, але краще наперед бачити, що вона зараз нікуди не сяде.
+    const free = ch ? (slots[ch] || 0) : anyFree;
+    return `
+    <div class="pl-task pl-idea${free ? '' : ' pl-idea-blocked'}" data-idea="${i.id}" data-channel="${ch || 'any'}"
+         ${readOnly ? '' : `onclick="plTakeIdea(${i.id})"`}
+         title="${readOnly ? '' : (free ? 'Взяти тему собі' : 'Зараз немає вільної картки під цей канал')}">
       <div class="pl-task-body">
         <div>${escHtml(i.text)}</div>
-        <div class="pl-task-meta">${escHtml(i.author || 'невідомо')}${i.source && i.source !== 'manual' ? ' · ' + escHtml(i.source) : ''}</div>
+        <div class="pl-task-meta">
+          ${ch ? `<span class="pl-chan pl-chan-${ch}">${escHtml(plChannelLabel(ch))}</span>` : ''}
+          ${escHtml(i.author || 'невідомо')}${i.source && i.source !== 'manual' ? ' · ' + escHtml(i.source) : ''}
+        </div>
       </div>
       ${isAdmin && !readOnly ? `<div class="pl-move"><button onclick="event.stopPropagation();plDeleteIdea(${i.id})" title="Прибрати">✕</button></div>` : ''}
-    </div>`).join('');
+    </div>`;
+  }).join('');
 
   return `
     <div class="pl-col" data-col="ideas">
-      <div class="pl-col-head"><span>💡 Ідеї для відео</span><span>${ideas.length}</span></div>
+      <div class="pl-col-head"><span>💡 Банк ідей</span><span>${ideas.length}</span></div>
       <div class="pl-col-body">
         ${adder}
         ${hint}
         ${cards || `<div style="color:var(--text-m);font-size:12px;padding:6px 2px;">банк порожній</div>`}
       </div>
     </div>`;
+}
+
+// Канали банку. Список приходить із сервера при завантаженні планера — щоб
+// форма не розходилася з тим, що сервер готовий прийняти.
+let PL_IDEA_CHANNELS = [{ key: 'any', label: 'Будь-який' }];
+function plChannelLabel(key) {
+  const c = PL_IDEA_CHANNELS.find(x => x.key === key);
+  return c ? c.label : key;
 }
 
 // Головний блок планера: одна шкала на весь місяць, під нею — з чого вона
@@ -6632,12 +6675,13 @@ async function plAddTask() {
 
 async function plAddIdeas() {
   const el = document.getElementById('pl-idea-text');
+  const chEl = document.getElementById('pl-idea-channel');
   const text = el.value.trim();
   if (!text) return;
   const res = await fetch('/api/planner/ideas', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ text }),
+    body: JSON.stringify({ text, channel: chEl ? chEl.value : 'any' }),
   });
   const data = await res.json().catch(() => null);
   if (!res.ok) return showToast('❌ ' + ((data && data.error) || 'Не вдалося додати'));
@@ -6854,9 +6898,10 @@ async function renderPlannerTeamView() {
         Норми, з яких збирається дошка кожного менеджера. Будь-яка норма — і тижнева, і місячна —
         ділиться по робочих днях: «20 постів на місяць» стає приблизно одним постом на день.
         Якщо до кінця періоду лишилась частина днів, норма ріжеться пропорційно.<br>
-        <b style="color:var(--text-s);">💡 брати теми з банку</b> — коли менеджер візьме ідею з колонки
-        «Ідеї для відео», вона сяде саме в картку цієї дії, і та стане «Відео: &lt;тема&gt;».
-        Ставте на дії про відео. Без галочки дія працює як звичайна норма, а ідею покласти буде нікуди.<br>
+        <b style="color:var(--text-s);">💡 брати теми</b> — коли менеджер візьме ідею з «Банку ідей»,
+        вона сяде саме в картку цієї дії й замінить її назву на саму тему. Канал поруч каже,
+        теми звідки ця дія приймає: ідея для Threads не потрапить у картку про Reels.
+        «Будь-який канал» бере все. Без галочки дія працює як звичайна норма, а ідею покласти нікуди.<br>
         Прибрана дія не стирається — вона перестає видаватись, а вже закриті задачі лишаються в підсумках
         з позначкою «знято з плану».
       </div>
@@ -6919,8 +6964,12 @@ function plTplRow(a) {
       </select>
       <label style="display:flex;align-items:center;gap:5px;font-size:11px;color:var(--text-s);padding:9px 10px;background:var(--card-bg);border:1px solid var(--border-s);cursor:pointer;"
              title="Картки цієї дії беруть теми з банку ідей">
-        <input class="pl-tpl-ideas" type="checkbox" ${a && a.takes_ideas ? 'checked' : ''}>💡 брати теми з банку
+        <input class="pl-tpl-ideas" type="checkbox" ${a && a.takes_ideas ? 'checked' : ''}>💡 брати теми
       </label>
+      <select class="pl-tpl-channel" title="Теми якого каналу бере ця дія"
+              style="padding:9px 10px;background:var(--card-bg);border:1px solid var(--border-s);color:var(--text);font-size:11px;">
+        ${PL_IDEA_CHANNELS.map(c => `<option value="${c.key}" ${a && (a.idea_channel || 'any') === c.key ? 'selected' : ''}>${c.key === 'any' ? 'будь-який канал' : c.label}</option>`).join('')}
+      </select>
       <button onclick="this.closest('.pl-tpl-row').remove()" title="Прибрати"
               style="padding:9px 12px;background:none;border:1px solid var(--border);color:var(--text-m);font-size:12px;cursor:pointer;">✕</button>
     </div>`;
@@ -6954,6 +7003,7 @@ async function plSaveTemplate() {
     quota: row.querySelector('.pl-tpl-quota').value,
     period: row.querySelector('.pl-tpl-period').value,
     takesIdeas: row.querySelector('.pl-tpl-ideas').checked,
+    ideaChannel: row.querySelector('.pl-tpl-channel').value,
   }));
   const res = await fetch('/api/planner/template', {
     method: 'PUT',

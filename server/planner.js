@@ -44,9 +44,23 @@ async function getSettings(pool) {
   return rows[0] || { deals_per_month: 2, clients_per_month: 30, work_days: [1, 2, 3, 4, 5] };
 }
 
+// Канали банку ідей. Список живе на сервері, бо з нього перевіряється те, що
+// приходить із форми: інакше в базу можна було б покласти будь-який рядок, і
+// ідея назавжди лишилася б у каналі, якого немає в інтерфейсі.
+const IDEA_CHANNELS = [
+  { key: 'any',       label: 'Будь-який' },
+  { key: 'instagram', label: 'Instagram' },
+  { key: 'reels',     label: 'Reels' },
+  { key: 'threads',   label: 'Threads' },
+  { key: 'tiktok',    label: 'TikTok' },
+  { key: 'youtube',   label: 'YouTube' },
+];
+const IDEA_CHANNEL_KEYS = IDEA_CHANNELS.map(c => c.key);
+const cleanChannel = v => (IDEA_CHANNEL_KEYS.includes(String(v)) ? String(v) : 'any');
+
 async function getActions(pool, { includeInactive = false } = {}) {
   const { rows } = await pool.query(
-    `SELECT id, title, quota, period, sort_order, active, takes_ideas
+    `SELECT id, title, quota, period, sort_order, active, takes_ideas, idea_channel
      FROM plan_actions
      ${includeInactive ? '' : 'WHERE active'}
      ORDER BY sort_order, id`
@@ -113,12 +127,15 @@ async function ensureTasks(pool, userId) {
       [cal.today, cal.month_end, workDays]
     );
 
+    // Що вже видано — по кожній дії окремо, а не «чи є взагалі картки на цей
+    // тиждень». Інакше дія, додана в шаблон посеред тижня, мовчки чекала б
+    // наступного понеділка: власник її створив, а на дошці нічого.
     const { rows: existing } = await pool.query(
-      `SELECT DISTINCT week_key, month_key FROM plan_tasks
-       WHERE user_id = $1 AND period = 'week' AND month_key = $2`,
+      `SELECT DISTINCT action_id, week_key, month_key FROM plan_tasks
+       WHERE user_id = $1 AND period = 'week' AND month_key = $2 AND action_id IS NOT NULL`,
       [userId, cal.month_key]
     );
-    const done = new Set(existing.map(r => `${r.week_key}|${r.month_key}`));
+    const done = new Set(existing.map(r => `${r.action_id}|${r.week_key}|${r.month_key}`));
 
     // Дні по тижнях. В ISO-тижні кожен день тижня трапляється рівно раз, тому
     // повна тижнева норма — це стільки карток, скільки робочих днів у
@@ -126,7 +143,6 @@ async function ensureTasks(pool, userId) {
     const buckets = new Map();
     for (const d of days) {
       const key = `${d.week_key}|${d.month_key}`;
-      if (done.has(key)) continue;
       if (!buckets.has(key)) buckets.set(key, []);
       buckets.get(key).push(d);
     }
@@ -134,6 +150,7 @@ async function ensureTasks(pool, userId) {
     for (const [key, bucket] of buckets) {
       const [weekKey, monthKey] = key.split('|');
       for (const action of weekly) {
+        if (done.has(`${action.id}|${weekKey}|${monthKey}`)) continue;
         // Обрізок тижня несе пропорційну частку норми: вимагати пʼять постів
         // за один день, бо планер підключили в пʼятницю, — це не план.
         const quota = bucket.length >= workDays.length
@@ -157,12 +174,17 @@ async function ensureTasks(pool, userId) {
   // Відрізняється від тижневої лише вікном: тут воно одне на весь місяць, тож
   // і видається все одним заходом.
   if (monthly.length) {
+    // Так само по кожній дії окремо: дія, додана в шаблон 10-го числа, має
+    // отримати свою частку норми одразу, а не з першого числа наступного.
     const { rows: have } = await pool.query(
-      `SELECT count(*)::int AS n FROM plan_tasks
-       WHERE user_id = $1 AND period = 'month' AND month_key = $2`,
+      `SELECT DISTINCT action_id FROM plan_tasks
+       WHERE user_id = $1 AND period = 'month' AND month_key = $2 AND action_id IS NOT NULL`,
       [userId, cal.month_key]
     );
-    if (!have[0].n) {
+    const issued = new Set(have.map(r => r.action_id));
+    const fresh = monthly.filter(a => !issued.has(a.id));
+
+    if (fresh.length) {
       const { rows: days } = await pool.query(
         `SELECT d::date AS day, to_char(d, 'IYYY-"W"IW') AS week_key
          FROM generate_series($1::date, $2::date, interval '1 day') d
@@ -180,7 +202,7 @@ async function ensureTasks(pool, userId) {
       );
 
       if (days.length) {
-        for (const action of monthly) {
+        for (const action of fresh) {
           // Планер, увімкнений 27-го, не має вимагати двадцять постів за два
           // дні, що лишились. Норма ріжеться пропорційно залишку місяця — так
           // само, як тижнева ріжеться на обрізку тижня.
@@ -251,8 +273,8 @@ async function markOverdue(pool, userId, cal) {
 // Вільні теми бачать усі — це спільна черга, а не особистий список.
 async function freeIdeas(pool, limit = 100) {
   const { rows } = await pool.query(
-    `SELECT i.id, i.text, i.source, i.created_at, u.display_name AS author
-     FROM video_ideas i
+    `SELECT i.id, i.text, i.channel, i.source, i.created_at, u.display_name AS author
+     FROM content_ideas i
      LEFT JOIN users u ON u.id = i.created_by
      WHERE i.archived_at IS NULL AND i.taken_by IS NULL
      ORDER BY i.created_at DESC
@@ -264,8 +286,10 @@ async function freeIdeas(pool, limit = 100) {
 
 // Менеджер бере тему. Вона сідає в найближчу невиконану картку дії, яка
 // позначена як така, що бере ідеї, — тобто заповнює наявну норму, а не додає
-// роботи понад план. Якщо вільних карток немає, беремо чесну відмову: отже,
-// усі відео цього тижня вже мають теми.
+// роботи понад план.
+//
+// Канал має збігтися: тема для Threads не сідає в картку про Reels лише тому,
+// що та трапилась першою. 'any' з обох боків означає «підійде будь-що».
 //
 // Усе в одній транзакції: дві людини можуть натиснути «взяти» одночасно, і
 // тема має дістатися рівно одній.
@@ -275,9 +299,9 @@ async function takeIdea(pool, userId, ideaId) {
     await client.query('BEGIN');
 
     const { rows: got } = await client.query(
-      `UPDATE video_ideas SET taken_by = $1, taken_at = now()
+      `UPDATE content_ideas SET taken_by = $1, taken_at = now()
        WHERE id = $2 AND taken_by IS NULL AND archived_at IS NULL
-       RETURNING id, text`,
+       RETURNING id, text, channel`,
       [userId, ideaId]
     );
     if (!got.length) {
@@ -292,18 +316,29 @@ async function takeIdea(pool, userId, ideaId) {
        WHERE t.user_id = $1 AND a.takes_ideas AND t.idea_id IS NULL
          AND t.column_name <> 'done' AND NOT t.custom
          AND t.week_key = $2
+         AND ($3 = 'any' OR coalesce(a.idea_channel, 'any') IN ('any', $3))
        ORDER BY t.overdue DESC, t.plan_date, t.id
        LIMIT 1`,
-      [userId, cal.week_key]
+      [userId, cal.week_key, got[0].channel || 'any']
     );
     if (!slot.length) {
       await client.query('ROLLBACK');
-      return { ok: false, error: 'Усі відео на цей період уже мають теми' };
+      const ch = got[0].channel && got[0].channel !== 'any'
+        ? (IDEA_CHANNELS.find(c => c.key === got[0].channel) || {}).label
+        : null;
+      return {
+        ok: false,
+        error: ch
+          ? `Немає вільної картки для ${ch} на цей тиждень`
+          : 'Усі картки, що беруть теми, на цей тиждень уже зайняті',
+      };
     }
 
+    // Назва картки стає самою темою. Префікс «Відео:» прибрано: банк тепер і
+    // про пости, і писати «Відео: пост у Threads» було б неправдою.
     const { rows: task } = await client.query(
       `UPDATE plan_tasks
-       SET idea_id = $1, title = 'Відео: ' || $2, moved_at = now()
+       SET idea_id = $1, title = $2, moved_at = now()
        WHERE id = $3
        RETURNING id, title, column_name, plan_date, overdue, custom, idea_id`,
       [got[0].id, got[0].text, slot[0].id]
@@ -341,7 +376,7 @@ async function returnIdea(pool, userId, taskId) {
       [t.action_title || 'Відео', t.id]
     );
     await client.query(
-      `UPDATE video_ideas SET taken_by = NULL, taken_at = NULL WHERE id = $1`,
+      `UPDATE content_ideas SET taken_by = NULL, taken_at = NULL WHERE id = $1`,
       [t.idea_id]
     );
     await client.query('COMMIT');
@@ -352,6 +387,29 @@ async function returnIdea(pool, userId, taskId) {
   } finally {
     client.release();
   }
+}
+
+// Скільки вільних карток цього тижня готові прийняти тему кожного каналу.
+// Картка без свого каналу приймає будь-що, тому рахується в усі лічильники
+// одразу — так само, як її бачить запит у takeIdea.
+function ideaSlotsByChannel(tasks, actions) {
+  const byId = new Map(actions.map(a => [a.id, a]));
+  const out = Object.fromEntries(IDEA_CHANNEL_KEYS.map(k => [k, 0]));
+
+  for (const t of tasks) {
+    if (t.idea_id !== null || t.custom || t.column_name === 'done') continue;
+    const a = byId.get(t.action_id);
+    if (!a || !a.takes_ideas) continue;
+
+    const ch = a.idea_channel || 'any';
+    out.any += 1;                       // тема «будь-яка» сяде в будь-яку картку
+    if (ch === 'any') {
+      for (const k of IDEA_CHANNEL_KEYS) if (k !== 'any') out[k] += 1;
+    } else {
+      out[ch] += 1;
+    }
+  }
+  return out;
 }
 
 // ───────────────────────────── факт із CRM ─────────────────────────────
@@ -509,10 +567,10 @@ async function managerView(pool, userId) {
     // порожня дошка в пʼятницю виглядає як поламаний планер, хоча насправді
     // тиждень просто закрито, а решта плану чекає понеділка.
     upcoming: upcoming[0].n,
-    // Чи є куди покласти тему. Якщо ні, інтерфейс скаже це наперед, а не після
-    // того, як менеджер перетягне картку й отримає відмову.
-    ideaSlots: tasks.filter(t => t.idea_id === null && !t.custom && t.column_name !== 'done'
-      && actions.some(a => a.id === t.action_id && a.takes_ideas)).length,
+    // Скільки вільних карток під теми, окремо по кожному каналу. Інтерфейс
+    // каже це наперед, а не після того, як менеджер натисне «взяти» й
+    // отримає відмову.
+    ideaSlots: ideaSlotsByChannel(tasks, actions),
     week: {
       key: cal.week_key,
       done: weekDone,
@@ -680,4 +738,5 @@ module.exports = {
   calendarNow, getSettings, getActions, ensureTasks, markOverdue, promoteToday,
   weekSummary, refreshAll, freeIdeas, takeIdea, returnIdea,
   managerView, overview, crmFacts, spreadOverDays, pct,
+  IDEA_CHANNELS, IDEA_CHANNEL_KEYS, cleanChannel,
 };

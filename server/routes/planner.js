@@ -97,6 +97,7 @@ function requireAdmin(req, res, next) {
 router.post('/ideas', requireAdmin, async (req, res) => {
   const raw = String((req.body || {}).text || '');
   const source = String((req.body || {}).source || 'manual').slice(0, 40);
+  const channel = planner.cleanChannel((req.body || {}).channel);
   const items = raw
     .split('\n')
     .map(s => s.replace(/^\s*(?:[-–—*•]|\d+[.)])\s*/, '').trim()) // знімаємо марковання списку
@@ -105,20 +106,23 @@ router.post('/ideas', requireAdmin, async (req, res) => {
 
   if (!items.length) return res.status(400).json({ error: 'Порожній список ідей' });
 
-  const values = items.map((_, i) => `($${i * 3 + 1}, $${i * 3 + 2}, $${i * 3 + 3})`).join(',');
-  const params = items.flatMap(t => [t.slice(0, 500), source, req.user.id]);
+  const values = items.map((_, i) => `($${i * 4 + 1}, $${i * 4 + 2}, $${i * 4 + 3}, $${i * 4 + 4})`).join(',');
+  const params = items.flatMap(t => [t.slice(0, 500), channel, source, req.user.id]);
   const { rows } = await pool.query(
-    `INSERT INTO video_ideas (text, source, created_by) VALUES ${values} RETURNING id`,
+    `INSERT INTO content_ideas (text, channel, source, created_by) VALUES ${values} RETURNING id`,
     params
   );
-  res.status(201).json({ added: rows.length });
+  res.status(201).json({ added: rows.length, channel });
 });
+
+// Канали — з сервера, щоб форма й перевірка користувались одним списком.
+router.get('/idea-channels', (req, res) => res.json(planner.IDEA_CHANNELS));
 
 // Прибирається в архів, а не стирається: тема могла вже побувати у відео, і
 // зв'язок із карткою має пережити прибирання списку.
 router.delete('/ideas/:id', requireAdmin, async (req, res) => {
   const { rowCount } = await pool.query(
-    `UPDATE video_ideas SET archived_at = now() WHERE id = $1 AND archived_at IS NULL`,
+    `UPDATE content_ideas SET archived_at = now() WHERE id = $1 AND archived_at IS NULL`,
     [req.params.id]
   );
   if (!rowCount) return res.status(404).json({ error: 'Ідею не знайдено' });
@@ -186,7 +190,7 @@ router.put('/template', requireAdmin, async (req, res) => {
     if (!(quota > 0)) return res.status(400).json({ error: `Норма для «${title}» має бути більша за нуль` });
     clean.push({
       id: parseInt(a.id, 10) || null, title: title.slice(0, 120), quota, period,
-      takesIdeas: !!a.takesIdeas, sort: i + 1,
+      takesIdeas: !!a.takesIdeas, ideaChannel: planner.cleanChannel(a.ideaChannel), sort: i + 1,
     });
   }
 
@@ -198,16 +202,17 @@ router.put('/template', requireAdmin, async (req, res) => {
       if (a.id) {
         const { rowCount } = await client.query(
           `UPDATE plan_actions
-           SET title = $1, quota = $2, period = $3, sort_order = $4, takes_ideas = $5, active = true
-           WHERE id = $6`,
-          [a.title, a.quota, a.period, a.sort, a.takesIdeas, a.id]
+           SET title = $1, quota = $2, period = $3, sort_order = $4, takes_ideas = $5,
+               idea_channel = $6, active = true
+           WHERE id = $7`,
+          [a.title, a.quota, a.period, a.sort, a.takesIdeas, a.ideaChannel, a.id]
         );
         if (rowCount) { keep.push(a.id); continue; }
       }
       const { rows } = await client.query(
-        `INSERT INTO plan_actions (title, quota, period, sort_order, takes_ideas)
-         VALUES ($1, $2, $3, $4, $5) RETURNING id`,
-        [a.title, a.quota, a.period, a.sort, a.takesIdeas]
+        `INSERT INTO plan_actions (title, quota, period, sort_order, takes_ideas, idea_channel)
+         VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
+        [a.title, a.quota, a.period, a.sort, a.takesIdeas, a.ideaChannel]
       );
       keep.push(rows[0].id);
     }
