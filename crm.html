@@ -872,6 +872,48 @@
   .pl-ghost { position: fixed; z-index: 9999; pointer-events: none; opacity: .9;
               box-shadow: 0 8px 32px rgba(0,0,0,.7); transform: rotate(2deg); }
 
+  /* ── план команди ── */
+  .pl-tiles { grid-column: 2 / -1; display: grid; gap: 10px;
+              grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); align-content: start; }
+  .pl-tile { background: var(--bg2); border: 1px solid var(--border); border-radius: 8px; padding: 12px 14px; }
+  .pl-tile-label { font-size: 10px; letter-spacing: .1em; text-transform: uppercase;
+                   color: var(--text-m); font-weight: 700; }
+  .pl-tile-value { font-size: 23px; font-weight: 800; color: var(--accent-b); margin-top: 5px;
+                   line-height: 1; font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
+  .pl-tile-value span { font-size: 12px; font-weight: 400; color: var(--text-m); margin-left: 4px; }
+  .pl-tile-sub { font-size: 10px; color: var(--text-m); margin-top: 6px; line-height: 1.4; }
+  .pl-tile-ok  { border-color: rgba(80,168,112,.3); }
+  .pl-tile-bad { border-color: rgba(192,80,80,.35); background: rgba(192,80,80,.06); }
+  .pl-tile-bad .pl-tile-value { color: #c05050; }
+
+  .pl-people { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
+  .pl-person { background: var(--card-bg); border: 1px solid var(--border); border-radius: 10px;
+               padding: 14px 16px; cursor: pointer;
+               transition: transform .14s, border-color .14s, box-shadow .14s; }
+  .pl-person:hover { transform: translateY(-2px); border-color: var(--border-s);
+                     box-shadow: 0 6px 20px rgba(0,0,0,.22); }
+  .pl-person-behind { border-color: rgba(192,80,80,.35); }
+  .pl-person-top { display: flex; align-items: center; gap: 13px; }
+  .pl-person-ring { position: relative; width: 64px; height: 64px; flex-shrink: 0; }
+  .pl-person-ring svg { width: 64px; height: 64px; transform: rotate(-90deg); }
+  .pl-person-ring span { position: absolute; inset: 0; display: flex; align-items: center;
+                         justify-content: center; font-size: 15px; font-weight: 800;
+                         color: var(--accent-b); font-variant-numeric: tabular-nums; }
+  .pl-person-ring span i { font-style: normal; font-size: 9px; color: var(--text-m); margin-left: 1px; }
+  .pl-person-id { min-width: 0; }
+  .pl-person-name { font-size: 14px; font-weight: 700; color: var(--text); line-height: 1.3;
+                    overflow: hidden; text-overflow: ellipsis; }
+  .pl-person-name em { font-style: normal; margin-right: 4px; }
+  .pl-person-state { font-size: 10px; font-weight: 700; color: #50a870; margin-top: 3px; }
+  .pl-person-behind .pl-person-state { color: #c05050; }
+  .pl-person-rows { margin-top: 12px; display: grid; gap: 6px; }
+  .pl-person-rows > div { display: flex; justify-content: space-between; align-items: baseline;
+                          font-size: 11px; gap: 8px; }
+  .pl-person-rows span { color: var(--text-m); }
+  .pl-person-rows b { color: var(--text); font-weight: 700; font-variant-numeric: tabular-nums; }
+  .pl-person-rows b.pl-late { color: #c05050; }
+  .pl-section b { color: #c05050; }
+
   .pl-table { width: 100%; border-collapse: collapse; font-size: 12px; }
   .pl-table th { text-align: left; font-size: 10px; text-transform: uppercase; letter-spacing: .08em;
                  color: var(--text-m); font-weight: 700; padding: 8px 10px; border-bottom: 1px solid var(--border); }
@@ -6548,13 +6590,12 @@ function plAnimate(root) {
     root.querySelectorAll('.pl-bar > i[data-w]').forEach(el => {
       el.style.width = el.dataset.w + '%';
     });
-    const ring = root.querySelector('.pl-ring-fg');
-    if (ring) {
+    // Кілець може бути багато: у «Плані команди» своє в кожного менеджера.
+    root.querySelectorAll('.pl-ring-fg[data-c]').forEach(ring => {
       const c = parseFloat(ring.dataset.c);
       ring.style.strokeDashoffset = (c - c * (parseInt(ring.dataset.pct, 10) / 100)).toFixed(1);
-    }
-    const num = root.querySelector('[data-count]');
-    if (num) plCountUp(num, parseInt(num.dataset.count, 10));
+    });
+    root.querySelectorAll('[data-count]').forEach(num => plCountUp(num, parseInt(num.dataset.count, 10)));
   });
 }
 
@@ -6819,6 +6860,116 @@ function plInitDrag() {
 
 // ─────────────────── сторінка власника ───────────────────
 
+// Шапка «Плану команди»: той самий словник, що й у менеджера — кільце,
+// календар, темп. Власник і менеджер мають дивитися на одну картину, інакше
+// розмова про цифри щоразу починається зі звірки, хто що бачить.
+function plTeamHeroHtml(d) {
+  const ms = d.managers;
+  const sum = (f) => ms.reduce((s, m) => s + f(m), 0);
+  const monthDone = sum(m => m.month.done), monthTotal = sum(m => m.month.total);
+  const teamPct = monthTotal ? Math.round(monthDone / monthTotal * 100) : 0;
+  const behind = ms.filter(m => m.behind);
+  const overdue = sum(m => m.week.overdue);
+
+  const R = 54, C = 2 * Math.PI * R;
+  const tone = plBarClass(teamPct, d.expectedPct);
+  const ahead = teamPct >= d.expectedPct;
+  const paceAngle = (d.expectedPct / 100) * 360;
+
+  const tile = (label, value, sub, cls) => `
+    <div class="pl-tile ${cls || ''}">
+      <div class="pl-tile-label">${label}</div>
+      <div class="pl-tile-value">${value}</div>
+      <div class="pl-tile-sub">${sub}</div>
+    </div>`;
+
+  return `
+    <div class="pl-hero">
+      <div class="pl-ring-box">
+        <div class="pl-ring-wrap">
+          <svg class="pl-ring" viewBox="0 0 128 128" aria-hidden="true">
+            <defs>
+              <linearGradient id="plGrad" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" class="pl-g1"></stop><stop offset="100%" class="pl-g2"></stop>
+              </linearGradient>
+            </defs>
+            <circle class="pl-ring-bg" cx="64" cy="64" r="${R}"></circle>
+            <circle class="pl-ring-fg ${tone}${teamPct >= 100 ? ' pl-full' : ''}" cx="64" cy="64" r="${R}"
+                    stroke-dasharray="${C.toFixed(1)}" stroke-dashoffset="${C.toFixed(1)}"
+                    data-c="${C.toFixed(1)}" data-pct="${teamPct}"></circle>
+            ${d.expectedPct > 0 && d.expectedPct < 100 ? `
+              <line class="pl-ring-pace" x1="${(64 + (R - 9) * Math.cos(paceAngle * Math.PI / 180)).toFixed(1)}"
+                    y1="${(64 + (R - 9) * Math.sin(paceAngle * Math.PI / 180)).toFixed(1)}"
+                    x2="${(64 + (R + 9) * Math.cos(paceAngle * Math.PI / 180)).toFixed(1)}"
+                    y2="${(64 + (R + 9) * Math.sin(paceAngle * Math.PI / 180)).toFixed(1)}"></line>` : ''}
+          </svg>
+          <div class="pl-ring-mid"><div class="pl-ring-pct" data-count="${teamPct}">0<span>%</span></div></div>
+        </div>
+        <div class="pl-ring-cap">Команда за ${plMonthName(d.calendar.month_key)}</div>
+        <div class="pl-ring-sub">${monthDone} з ${monthTotal} задач закрито</div>
+        ${d.expectedPct > 0 ? `<div class="pl-pace ${ahead ? 'pl-pace-ok' : 'pl-pace-bad'}">
+          ${ahead ? '▲ команда в графіку' : `▼ команда відстає на ${d.expectedPct - teamPct} ${plPointWord(d.expectedPct - teamPct)}`}
+        </div>` : ''}
+        <div class="pl-today">На сьогодні мало б бути ${d.expectedPct}%</div>
+      </div>
+
+      <div class="pl-tiles">
+        ${tile('Менеджерів', ms.length, 'активних в агенції')}
+        ${tile('Відстають', behind.length,
+          behind.length ? behind.map(m => escHtml(m.name.split(' ')[0])).join(', ') : 'усі в графіку',
+          behind.length ? 'pl-tile-bad' : 'pl-tile-ok')}
+        ${tile('Угоди', `${sum(m => m.deals.done)}<span>/ ${sum(m => m.deals.quota)}</span>`, 'за місяць, з воронки')}
+        ${tile('Клієнти', `${sum(m => m.clients.done)}<span>/ ${sum(m => m.clients.quota)}</span>`, 'нові ліди з CRM')}
+        ${tile('Прострочено', overdue, overdue ? 'задач тягнуться з минулих днів' : 'боргів немає',
+          overdue ? 'pl-tile-bad' : 'pl-tile-ok')}
+        ${tile('Тиждень', `${sum(m => m.week.done)}<span>/ ${sum(m => m.week.total)}</span>`,
+          escHtml(d.calendar.week_key))}
+      </div>
+    </div>`;
+}
+
+// Картка менеджера. Кільце замість рядка таблиці: двадцять людей у списку
+// читаються як перелік, а як сітка карток — як команда, де одразу видно, хто
+// де. Клік відкриває дошку цієї людини.
+function plPersonCardHtml(m, i, d) {
+  const R = 26, C = 2 * Math.PI * R;
+  const tone = plBarClass(m.month.pct, d.expectedPct);
+  const medal = ['🥇', '🥈', '🥉'][i] || '';
+
+  return `
+    <div class="pl-person${m.behind ? ' pl-person-behind' : ''}" onclick="plOpenManager(${m.id})"
+         title="Відкрити дошку: ${escHtml(m.name)}">
+      <div class="pl-person-top">
+        <div class="pl-person-ring">
+          <svg viewBox="0 0 64 64" aria-hidden="true">
+            <circle class="pl-ring-bg" cx="32" cy="32" r="${R}" style="stroke-width:6"></circle>
+            <circle class="pl-ring-fg ${tone}" cx="32" cy="32" r="${R}" style="stroke-width:6"
+                    stroke-dasharray="${C.toFixed(1)}" stroke-dashoffset="${C.toFixed(1)}"
+                    data-c="${C.toFixed(1)}" data-pct="${m.month.pct}"></circle>
+          </svg>
+          <span>${m.month.pct}<i>%</i></span>
+        </div>
+        <div class="pl-person-id">
+          <div class="pl-person-name">${medal ? `<em>${medal}</em>` : ''}${escHtml(m.name)}</div>
+          <div class="pl-person-state">${m.behind ? '▼ відстає' : '▲ у графіку'}</div>
+        </div>
+      </div>
+
+      <div class="pl-person-rows">
+        <div><span>Тиждень</span><b>${m.week.done} / ${m.week.total}</b></div>
+        <div><span>Клієнти</span><b>${m.clients.done} / ${m.clients.quota}</b></div>
+        <div><span>Угоди</span><b>${m.deals.done} / ${m.deals.quota}</b></div>
+        <div><span>Прострочено</span><b class="${m.week.overdue ? 'pl-late' : ''}">${m.week.overdue || '—'}</b></div>
+      </div>
+    </div>`;
+}
+
+function plBehindWord(n) {
+  const d10 = n % 10, d100 = n % 100;
+  if (d10 === 1 && d100 !== 11) return 'відстає';
+  return 'відстають';
+}
+
 async function renderPlannerTeamView() {
   const wrap = document.getElementById('board-wrap');
   wrap.innerHTML = `<div class="pl-wrap"><div style="color:var(--text-m);font-size:13px;">Завантаження…</div></div>`;
@@ -6837,41 +6988,15 @@ async function renderPlannerTeamView() {
   const d = _plTeam;
   const behind = d.managers.filter(m => m.behind);
 
-  const rows = d.managers.map(m => `
-    <tr class="${m.behind ? 'pl-behind' : ''}">
-      <td><a href="#" onclick="plOpenManager(${m.id});return false;" style="color:var(--accent-b);text-decoration:none;">${escHtml(m.name)}</a></td>
-      <td style="white-space:nowrap;">${m.week.done} / ${m.week.total}</td>
-      <td style="width:18%;">${plBar(m.week.pct, plBarClass(m.week.pct))}</td>
-      <td style="width:18%;">${plBar(m.month.pct, plBarClass(m.month.pct, d.expectedPct))}</td>
-      <td style="text-align:right;">${m.month.pct}%</td>
-      <td style="text-align:right;">${m.clients.done} / ${m.clients.quota}</td>
-      <td style="text-align:right;">${m.deals.done} / ${m.deals.quota}</td>
-      <td style="text-align:right;color:${m.week.overdue ? '#c05050' : 'var(--text-m)'};font-weight:${m.week.overdue ? '700' : '400'};">${m.week.overdue || '—'}</td>
-    </tr>`).join('');
-
   wrap.innerHTML = `
     <div class="pl-wrap">
-      <div class="pl-cards">
-        ${plCard('Менеджерів', d.managers.length, 'активних в агенції', null)}
-        ${plCard('Мало б бути зроблено', d.expectedPct + '%', `минуло робочих днів місяця`, d.expectedPct)}
-        ${plCard('Відстають', behind.length, behind.length ? behind.map(m => m.name).join(', ') : 'усі в графіку', null)}
-      </div>
+      ${plTeamHeroHtml(d)}
 
-      <div class="pl-section">Виконання за тиждень ${escHtml(d.calendar.week_key)}</div>
-      ${plChart(d.managers.map(m => ({ name: m.name, pct: m.week.pct })))}
-
-      <div class="pl-section">Виконання за місяць ${escHtml(d.calendar.month_key)}</div>
-      ${plChart(d.managers.map(m => ({ name: m.name, pct: m.month.pct })), d.expectedPct)}
-
-      <div class="pl-section">Менеджери</div>
-      <div class="pl-table-scroll">
-        <table class="pl-table">
-          <thead><tr>
-            <th>Менеджер</th><th>Тиждень</th><th>Тиждень</th><th>Місяць</th><th style="text-align:right;">%</th>
-            <th style="text-align:right;">Клієнти</th><th style="text-align:right;">Угоди</th><th style="text-align:right;">Борг</th>
-          </tr></thead>
-          <tbody>${rows || `<tr><td colspan="8" style="color:var(--text-m);">Немає активних менеджерів</td></tr>`}</tbody>
-        </table>
+      <div class="pl-section">Менеджери ${behind.length ? `<b>· ${behind.length} ${plBehindWord(behind.length)}</b>` : ''}</div>
+      <div class="pl-people">
+        ${d.managers.length
+          ? [...d.managers].sort((a, b) => b.month.pct - a.month.pct).map((m, i) => plPersonCardHtml(m, i, d)).join('')
+          : `<div style="color:var(--text-m);font-size:13px;">Немає активних менеджерів</div>`}
       </div>
 
       <div class="pl-section">Ціль агенції</div>
@@ -6911,35 +7036,8 @@ async function renderPlannerTeamView() {
         <button onclick="plSaveTemplate()" style="padding:9px 18px;background:var(--accent-b);color:#0a0a0d;border:none;font-weight:700;font-size:12px;cursor:pointer;">Зберегти шаблон</button>
       </div>
     </div>`;
-}
 
-// Простий стовпчиковий графік без бібліотек: у проєкті їх немає ніде, і заради
-// семи прямокутників тягнути залежність немає сенсу.
-function plChart(items, expected) {
-  if (!items.length) return `<div style="color:var(--text-m);font-size:12px;">Немає даних</div>`;
-  const W = Math.max(320, items.length * 86), H = 150, pad = 26, bw = (W - pad * 2) / items.length;
-
-  const bars = items.map((it, i) => {
-    const h = Math.round((Math.min(100, it.pct) / 100) * (H - pad - 20));
-    const x = pad + i * bw + bw * 0.18, y = H - pad - h, w = bw * 0.64;
-    const fill = it.pct >= 100 ? '#50a870' : (expected != null && it.pct + 15 < expected) ? '#c05050' : it.pct >= 60 ? '#b0b0c4' : '#c9a227';
-    const short = it.name.length > 11 ? it.name.slice(0, 10) + '…' : it.name;
-    return `
-      <rect x="${x}" y="${y}" width="${w}" height="${Math.max(h, 1)}" fill="${fill}" />
-      <text x="${x + w / 2}" y="${y - 5}" fill="#848494" font-size="10" text-anchor="middle">${it.pct}%</text>
-      <text x="${x + w / 2}" y="${H - pad + 14}" fill="#848494" font-size="10" text-anchor="middle">${escHtml(short)}</text>`;
-  }).join('');
-
-  const line = expected == null ? '' : (() => {
-    const y = H - pad - Math.round((Math.min(100, expected) / 100) * (H - pad - 20));
-    return `<line x1="${pad}" y1="${y}" x2="${W - pad}" y2="${y}" stroke="#848494" stroke-dasharray="4 4" stroke-width="1" />
-            <text x="${W - pad}" y="${y - 4}" fill="#848494" font-size="9" text-anchor="end">план на сьогодні ${expected}%</text>`;
-  })();
-
-  return `<div style="overflow-x:auto;"><svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" style="max-width:100%;">
-    <line x1="${pad}" y1="${H - pad}" x2="${W - pad}" y2="${H - pad}" stroke="rgba(255,255,255,0.1)" />
-    ${line}${bars}
-  </svg></div>`;
+  plAnimate(wrap);
 }
 
 async function plOpenManager(id) {
