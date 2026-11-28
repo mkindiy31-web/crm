@@ -363,6 +363,21 @@
     color:#fff; font-size:11px; cursor:pointer; padding:1px 4px; line-height:1.4;
   }
   .attach-thumb:hover .attach-del { display:block; }
+  .mgr-pick { position:relative; }
+  .mgr-pick .caret { margin-left:auto; opacity:.6; font-size:11px; }
+  .mgr-pop {
+    position:absolute; left:10px; right:10px; bottom:calc(100% + 6px); z-index:20; padding:4px;
+    background:#1b1b20; border:1px solid rgba(255,255,255,.12); border-radius:10px;
+    box-shadow:0 12px 32px rgba(0,0,0,.6); max-height:60vh; overflow:auto;
+  }
+  .mgr-pop button {
+    display:flex; align-items:center; width:100%; min-height:44px; padding:0 12px;
+    background:none; border:0; border-radius:6px; text-align:left;
+    font-size:13px; color:#fff; cursor:pointer;
+  }
+  .mgr-pop button.cur { background:rgba(255,255,255,.08); }
+  @media (hover:hover) { .mgr-pop button:hover { background:rgba(255,255,255,.08); } }
+  .mgr-pop button:focus-visible { outline:2px solid #fff; outline-offset:-2px; }
   #catalog-photos-list { position:relative; }
   #catalog-photos-list .main-tag {
     position:absolute; left:4px; bottom:4px; background:#fff; color:#111;
@@ -2730,6 +2745,7 @@ function closeSidebar() {
 }
 
 function showView(view, el) {
+  resetManagerPick();
   document.querySelectorAll('.sidebar-item').forEach(e => e.classList.remove('active'));
   if (el) el.classList.add('active');
   closeSidebar();
@@ -3477,11 +3493,67 @@ async function loadManagerViewsList() {
     const listEl = document.getElementById('manager-views-list');
     if (!wrap || !listEl) return;
     if (!_managerViewsCache.length) { wrap.style.display = 'none'; return; }
-    listEl.innerHTML = _managerViewsCache.map(m => `
-      <div class="sidebar-item" onclick="viewManagerBoard(${m.id}, this)"><span class="icon">👁</span> ${escHtml(m.display_name)}</div>
-    `).join('');
+    listEl.innerHTML = `
+      <div class="mgr-pick">
+        <div class="sidebar-item" id="mgr-pick-btn" role="button" tabindex="0" aria-haspopup="listbox" aria-expanded="false"
+             onclick="toggleManagerPick(event.detail === 0)" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();toggleManagerPick(true)}">
+          <span class="icon">👁</span> <span id="mgr-pick-label">Обрати менеджера</span><span class="caret" aria-hidden="true">▾</span>
+        </div>
+      </div>`;
     wrap.style.display = '';
   } catch {}
+}
+
+let _mgrPickId = null;
+let _mgrPickOutside = null;
+
+function closeManagerPick() {
+  document.querySelectorAll('.mgr-pop').forEach(p => p.remove());
+  const btn = document.getElementById('mgr-pick-btn');
+  if (btn) { btn.setAttribute('aria-expanded', 'false'); const c = btn.querySelector('.caret'); if (c) c.textContent = '▾'; }
+  if (_mgrPickOutside) {
+    document.removeEventListener('pointerdown', _mgrPickOutside, true);
+    document.removeEventListener('keydown', _mgrPickOutside, true);
+    _mgrPickOutside = null;
+  }
+}
+
+function toggleManagerPick(byKey) {
+  if (document.querySelector('.mgr-pop')) { closeManagerPick(); return; }
+  const wrap = document.querySelector('.mgr-pick');
+  const btn = document.getElementById('mgr-pick-btn');
+  if (!wrap || !btn) return;
+  const pop = document.createElement('div');
+  pop.className = 'mgr-pop';
+  pop.setAttribute('role', 'listbox');
+  pop.innerHTML = `<button type="button" role="option" onclick="pickManager(null)">Уся воронка</button>`
+    + _managerViewsCache.map(m => `<button type="button" role="option" class="${m.id === _mgrPickId ? 'cur' : ''}" aria-selected="${m.id === _mgrPickId}" onclick="pickManager(${m.id})">${escHtml(m.display_name)}</button>`).join('');
+  wrap.appendChild(pop);
+  btn.setAttribute('aria-expanded', 'true');
+  btn.querySelector('.caret').textContent = '▴';
+  if (byKey) (pop.querySelector('button.cur') || pop.querySelector('button')).focus({ preventScroll: true });
+  _mgrPickOutside = e => {
+    if (e.type === 'keydown') { if (e.key === 'Escape') { e.stopPropagation(); closeManagerPick(); btn.focus(); } return; }
+    if (!wrap.contains(e.target)) closeManagerPick();
+  };
+  document.addEventListener('pointerdown', _mgrPickOutside, true);
+  document.addEventListener('keydown', _mgrPickOutside, true);
+}
+
+function pickManager(id) {
+  closeManagerPick();
+  if (id === null) {
+    showView('board', document.querySelector('.sidebar-item[onclick^="showView(\'board\'"]'));
+    return;
+  }
+  viewManagerBoard(id, document.getElementById('mgr-pick-btn'));
+}
+
+function resetManagerPick() {
+  _mgrPickId = null;
+  closeManagerPick();
+  const label = document.getElementById('mgr-pick-label');
+  if (label) label.textContent = 'Обрати менеджера';
 }
 
 function viewManagerBoard(id, el) {
@@ -3489,6 +3561,9 @@ function viewManagerBoard(id, el) {
   if (!m) return;
   document.querySelectorAll('.sidebar-item').forEach(e => e.classList.remove('active'));
   if (el) el.classList.add('active');
+  _mgrPickId = id;
+  const pickLabel = document.getElementById('mgr-pick-label');
+  if (pickLabel) pickLabel.textContent = m.display_name;
   closeSidebar();
   const searchEl = document.getElementById('search');
   if (searchEl) searchEl.value = '';
@@ -4126,7 +4201,7 @@ function renderCatalogPhotosList() {
   const list = document.getElementById('catalog-photos-list');
   list.innerHTML = _catalogPhotos.map((src, i) => `
     <div class="attach-thumb" role="button" tabindex="0" aria-label="Фото ${i + 1}${i === 0 ? ', головне' : ''}"
-         onclick="openPhotoMenu(${i}, this)" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openPhotoMenu(${i}, this)}">
+         onclick="openPhotoMenu(${i}, this, event.detail === 0)" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openPhotoMenu(${i}, this, true)}">
       <img src="${src}" alt="">
       ${i === 0 ? '<span class="main-tag">Головне</span>' : ''}
       <button class="attach-del" aria-label="Прибрати фото ${i + 1}" onclick="event.stopPropagation();removeCatalogPhoto(${i})">✕</button>
@@ -4166,7 +4241,7 @@ function closePhotoMenu() {
   }
 }
 
-function openPhotoMenu(i, thumb) {
+function openPhotoMenu(i, thumb, byKey) {
   const wasOpen = thumb.classList.contains('sel');
   closePhotoMenu();
   if (wasOpen) return;
@@ -4183,7 +4258,7 @@ function openPhotoMenu(i, thumb) {
   const left = Math.min(Math.max(0, r.left - pr.left - 40), Math.max(0, pr.width - m.offsetWidth));
   m.style.left = left + 'px';
   m.style.top = (r.bottom - pr.top + 8) + 'px';
-  m.querySelector('button').focus({ preventScroll: true });
+  if (byKey) m.querySelector('button').focus({ preventScroll: true });
   _photoMenuOutside = e => {
     if (e.type === 'keydown') { if (e.key === 'Escape') { e.stopPropagation(); closePhotoMenu(); thumb.focus(); } return; }
     if (!m.contains(e.target) && !thumb.contains(e.target)) closePhotoMenu();
