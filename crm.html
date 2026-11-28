@@ -363,6 +363,30 @@
     color:#fff; font-size:11px; cursor:pointer; padding:1px 4px; line-height:1.4;
   }
   .attach-thumb:hover .attach-del { display:block; }
+  #catalog-photos-list { position:relative; }
+  #catalog-photos-list .main-tag {
+    position:absolute; left:4px; bottom:4px; background:#fff; color:#111;
+    font-size:10px; font-weight:600; line-height:1; padding:4px 6px; border-radius:4px; pointer-events:none;
+  }
+  #catalog-photos-list .attach-thumb.sel { outline:2px solid #fff; outline-offset:2px; }
+  @media (hover:none) {
+    #catalog-photos-list .attach-thumb:hover { transform:none; box-shadow:none; }
+    #catalog-photos-list .attach-thumb .attach-del { display:none !important; }
+  }
+  .photo-menu {
+    position:absolute; z-index:5; min-width:200px; padding:4px;
+    background:#1b1b20; border:1px solid rgba(255,255,255,.12); border-radius:10px;
+    box-shadow:0 12px 32px rgba(0,0,0,.6);
+  }
+  .photo-menu button {
+    display:flex; align-items:center; width:100%; min-height:48px; padding:0 12px;
+    background:none; border:0; border-radius:6px; text-align:left;
+    font-size:14px; font-weight:500; color:#fff; cursor:pointer;
+  }
+  .photo-menu button.danger { color:#ff8a80; }
+  @media (hover:hover) { .photo-menu button:hover { background:rgba(255,255,255,.08); } }
+  .photo-menu button:focus-visible { outline:2px solid #fff; outline-offset:-2px; }
+  .photo-hint { font-size:12px; color:rgba(255,255,255,.5); margin:0 0 8px; }
 
   /* Custom date picker */
   .dp-wrap { position: relative; display: inline-flex; align-items: center; flex: 1;
@@ -1200,6 +1224,7 @@
     <div class="field">
       <label>🖼 Фото</label>
       <div id="catalog-photos-list" style="display:flex;flex-wrap:wrap;gap:7px;margin-bottom:6px;"></div>
+      <p class="photo-hint" id="catalog-photos-hint" hidden>Перше фото головне, воно йде на сайт. Тисни фото, щоб змінити</p>
       <div id="catalog-photos-drop" onclick="document.getElementById('catalog-photos-file').click()"
         style="border:1.5px dashed rgba(255,255,255,0.12);border-radius:5px;padding:10px 14px;cursor:pointer;font-size:11px;color:var(--text-m);text-align:center;transition:all .2s;"
         onmouseover="this.style.borderColor='rgba(176,176,196,0.4)';this.style.color='var(--text-s)'"
@@ -4089,6 +4114,7 @@ function openCatalogModal(id) {
 }
 
 function closeCatalogModal() {
+  closePhotoMenu();
   document.getElementById('catalog-overlay').classList.remove('open');
   _catalogModalOpen = false;
   _catalogEditId = null;
@@ -4096,18 +4122,74 @@ function closeCatalogModal() {
 }
 
 function renderCatalogPhotosList() {
+  closePhotoMenu();
   const list = document.getElementById('catalog-photos-list');
   list.innerHTML = _catalogPhotos.map((src, i) => `
-    <div class="attach-thumb">
-      <img src="${src}">
-      <button class="attach-del" onclick="event.stopPropagation();removeCatalogPhoto(${i})">✕</button>
+    <div class="attach-thumb" role="button" tabindex="0" aria-label="Фото ${i + 1}${i === 0 ? ', головне' : ''}"
+         onclick="openPhotoMenu(${i}, this)" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openPhotoMenu(${i}, this)}">
+      <img src="${src}" alt="">
+      ${i === 0 ? '<span class="main-tag">Головне</span>' : ''}
+      <button class="attach-del" aria-label="Прибрати фото ${i + 1}" onclick="event.stopPropagation();removeCatalogPhoto(${i})">✕</button>
     </div>
   `).join('');
+  const hint = document.getElementById('catalog-photos-hint');
+  if (hint) hint.hidden = _catalogPhotos.length < 2;
 }
 
 function removeCatalogPhoto(i) {
   _catalogPhotos.splice(i, 1);
   renderCatalogPhotosList();
+}
+
+function makeCatalogPhotoMain(i) {
+  if (i <= 0 || i >= _catalogPhotos.length) return;
+  const [p] = _catalogPhotos.splice(i, 1);
+  _catalogPhotos.unshift(p);
+  renderCatalogPhotosList();
+}
+
+function openCatalogPhotoLarge(i) {
+  closePhotoMenu();
+  _catalogLightbox = { photos: [..._catalogPhotos], index: i, title: 'Фото обʼєкта' };
+  document.getElementById('lightbox-overlay').classList.add('open');
+  renderLightbox();
+}
+
+let _photoMenuOutside = null;
+function closePhotoMenu() {
+  document.querySelectorAll('#catalog-photos-list .photo-menu').forEach(m => m.remove());
+  document.querySelectorAll('#catalog-photos-list .attach-thumb.sel').forEach(t => t.classList.remove('sel'));
+  if (_photoMenuOutside) {
+    document.removeEventListener('pointerdown', _photoMenuOutside, true);
+    document.removeEventListener('keydown', _photoMenuOutside, true);
+    _photoMenuOutside = null;
+  }
+}
+
+function openPhotoMenu(i, thumb) {
+  const wasOpen = thumb.classList.contains('sel');
+  closePhotoMenu();
+  if (wasOpen) return;
+  const list = document.getElementById('catalog-photos-list');
+  thumb.classList.add('sel');
+  const m = document.createElement('div');
+  m.className = 'photo-menu';
+  m.setAttribute('role', 'menu');
+  m.innerHTML = (i > 0 ? `<button type="button" role="menuitem" onclick="makeCatalogPhotoMain(${i})">Зробити головним</button>` : '')
+    + `<button type="button" role="menuitem" onclick="openCatalogPhotoLarge(${i})">Відкрити більшим</button>`
+    + `<button type="button" role="menuitem" class="danger" onclick="removeCatalogPhoto(${i})">Прибрати фото</button>`;
+  list.appendChild(m);
+  const r = thumb.getBoundingClientRect(), pr = list.getBoundingClientRect();
+  const left = Math.min(Math.max(0, r.left - pr.left - 40), Math.max(0, pr.width - m.offsetWidth));
+  m.style.left = left + 'px';
+  m.style.top = (r.bottom - pr.top + 8) + 'px';
+  m.querySelector('button').focus({ preventScroll: true });
+  _photoMenuOutside = e => {
+    if (e.type === 'keydown') { if (e.key === 'Escape') { e.stopPropagation(); closePhotoMenu(); thumb.focus(); } return; }
+    if (!m.contains(e.target) && !thumb.contains(e.target)) closePhotoMenu();
+  };
+  document.addEventListener('pointerdown', _photoMenuOutside, true);
+  document.addEventListener('keydown', _photoMenuOutside, true);
 }
 
 function catalogPhotoDrop(e) {
