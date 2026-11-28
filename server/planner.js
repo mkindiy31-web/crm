@@ -419,13 +419,35 @@ function ideaSlotsByChannel(tasks, actions) {
 // чесніше, ніж домальовувати цифру з іншого джерела.
 async function crmFacts(pool, userIds, since, until) {
   const { rows } = await pool.query(
-    `SELECT manager_id,
-            count(*) FILTER (WHERE type = 'lead_created')::int AS clients,
-            count(*) FILTER (WHERE type = 'stage_change'
-                             AND (meta->>'toStage')::int = $4)::int AS deals
-     FROM events
-     WHERE manager_id = ANY($1::int[]) AND created_at >= $2 AND created_at < $3::date + 1
-     GROUP BY manager_id`,
+    // Угода — це клієнт, а не подія. Рахувати події «перехід на стадію Угода»
+    // не можна: картку вересневої угоди досить перетягнути туди-сюди,
+    // відновити з архіву чи просто перезберегти — і зʼявиться свіжа подія з
+    // датою цього місяця. Так вересневий клієнт потрапляв у листопадовий план
+    // і закривав його вдруге.
+    //
+    // Тому спершу зводимо події до першого потрапляння кожного клієнта в
+    // стадію «Угода» за всю історію, і вже тоді дивимось, чи припадає воно на
+    // потрібний місяць. Повторні заходи в ту саму стадію нічого не додають.
+    `WITH deal_first AS (
+       SELECT manager_id, client_id, min(created_at) AS at
+       FROM events
+       WHERE type = 'stage_change' AND (meta->>'toStage')::int = $4
+         AND manager_id = ANY($1::int[]) AND client_id IS NOT NULL
+       GROUP BY manager_id, client_id
+     ),
+     lead_first AS (
+       SELECT manager_id, client_id, min(created_at) AS at
+       FROM events
+       WHERE type = 'lead_created'
+         AND manager_id = ANY($1::int[]) AND client_id IS NOT NULL
+       GROUP BY manager_id, client_id
+     )
+     SELECT m.id AS manager_id,
+       (SELECT count(*)::int FROM lead_first l
+         WHERE l.manager_id = m.id AND l.at >= $2 AND l.at < $3::date + 1) AS clients,
+       (SELECT count(*)::int FROM deal_first d
+         WHERE d.manager_id = m.id AND d.at >= $2 AND d.at < $3::date + 1) AS deals
+     FROM unnest($1::int[]) AS m(id)`,
     [userIds, since, until, DEAL_STAGE_ID]
   );
   const byUser = new Map(rows.map(r => [r.manager_id, { clients: r.clients, deals: r.deals }]));
