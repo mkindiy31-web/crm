@@ -8,7 +8,8 @@
 
 const { pool } = require('./db');
 const { STAGES, DEAL_STAGE_ID, commissionOf } = require('./stages');
-const { addHistory, appendNote, stageLabel, dateUA, timeUA, objectStatusLabel, roomsLabel, areaLabel, genitiveName, firstNameOf, isFemaleName, accusativeFirst } = require('./cardFormat');
+const { addHistory, appendNote, stageLabel, dateUA, timeUA, objectStatusLabel, roomsLabel, areaLabel, genitiveName, firstNameOf, isFemaleName, accusativeFirst, phoneLabel } = require('./cardFormat');
+const { normalizePhone } = require('./phone');
 const siteSync = require('./siteSync');
 const { sendTelegramMessage, sendTelegramKeyboard, sendTelegramPhoto, answerCallbackQuery, taskWord, crmLink, taskWhenWord } = require('./telegram');
 const crypto = require('crypto');
@@ -277,13 +278,15 @@ function clientCardRows(row, today = kyivNow().date) {
   ]);
   const match = { text: 'Підібрати обʼєкт', callback_data: `p:match:${row.id}` };
   const back = { text: 'Назад до списку', callback_data: 'p:c' };
+  // Імʼя і телефон з бота (екран 28.11.2026, dani-klienta-bot.html).
+  const edit = { text: 'Змінити дані', callback_data: `p:ed:${row.id}` };
   const crm = crmLink('kliient', row.id);
   if (crm) {
     rows.push([match, { text: 'У срм', url: crm }]);
-    rows.push([back]);
   } else {
-    rows.push([match, back]);
+    rows.push([match]);
   }
+  rows.push([edit, back]);
   return rows;
 }
 
@@ -498,6 +501,7 @@ async function handlePultCallback(userId, s, data, cqId) {
   }
 
   if (STAGE_ACTIONS.has(action)) return handleStageAction(userId, s, action, parts, ack);
+  if (EDIT_ACTIONS.has(action)) return handleEditAction(userId, s, action, parts, ack);
   if (action === 'stage' || action === 'call' || action === 'note' || action === 'match') {
     const row = await clientCard(id, userId);
     if (!row) {
@@ -549,6 +553,165 @@ async function handlePultCallback(userId, s, data, cqId) {
   }
 
   await ack();
+  return true;
+}
+
+// ── імʼя і телефон (екран 28.11.2026, dani-klienta-bot.html) ─────────────
+
+const EDIT_ACTIONS = new Set(['ed', 'en', 'ep', 'eok', 'ex']);
+const NAME_MAX = 80;
+
+// Інший активний клієнт із тим самим номером (основним чи другим), будь-чий:
+// у срм номер належить одному клієнту, і бот дубля не робить.
+async function phoneOwner(norm, exceptId, userId) {
+  // Свій клієнт першим: тоді бот дає кнопку на його картку.
+  const { rows } = await pool.query(
+    `SELECT id, manager_id, data->>'name' AS name FROM clients
+     WHERE archived_at IS NULL AND id <> $2 AND (phone_norm = $1 OR phone2_norm = $1)
+     ORDER BY (manager_id = $3) DESC LIMIT 1`, [norm, exceptId, userId]);
+  return rows[0] || null;
+}
+
+function editBack(cid) { return { text: 'Назад до картки', callback_data: `p:c:${cid}` }; }
+
+async function handleEditAction(userId, s, action, parts, ack) {
+  const cid = parts[2];
+  const row = await clientCard(cid, userId);
+  if (!row) {
+    await ack('Не твій клієнт');
+    await sendTelegramMessage(s.token, s.chatId, 'Цей клієнт не на твоїй картці, міняти дані може той, у кого він.');
+    return true;
+  }
+  if (row.archived_at) { await ack(); await archivedReply(s, row); return true; }
+  const c = row.data || {};
+  const who = genitiveName(c.name);
+
+  if (action === 'ed') {
+    await ack();
+    await sendTelegramKeyboard(s.token, s.chatId, `Що змінити в ${esc(who)}?`, [
+      [{ text: 'Імʼя', callback_data: `p:en:${cid}` }, { text: 'Телефон', callback_data: `p:ep:${cid}` }],
+      [editBack(cid)],
+    ]);
+    return true;
+  }
+
+  if (action === 'en' || action === 'ep') {
+    await ack();
+    const field = action === 'en' ? 'name' : 'phone';
+    await setWaiting(userId, 'edit', `${cid}|${field}`);
+    const now = field === 'name' ? (c.name || 'не вказано') : (c.phone ? phoneLabel(c.phone) : 'не вказано');
+    await sendTelegramKeyboard(s.token, s.chatId,
+      field === 'name' ? `Напиши нове імʼя ${esc(who)}. Зараз ${esc(now)}` : `Напиши новий номер ${esc(who)}. Зараз ${esc(now)}`,
+      [[editBack(cid)]]);
+    return true;
+  }
+
+  const state = await getWaiting(userId);
+  const pend = state && state.waiting === 'editok' ? parseEditTarget(state.target) : null;
+  if (!pend || pend.cid !== cid) {
+    await ack('Це вже неактуально');
+    await clearWaiting(userId);
+    return true;
+  }
+
+  if (action === 'ex') {
+    await ack('Скасовано');
+    await clearWaiting(userId);
+    await sendTelegramKeyboard(s.token, s.chatId, 'Нічого не змінив.', [[editBack(cid)]]);
+    return true;
+  }
+
+  // eok: ще раз перевірити дубль, бо між питанням і «Зберегти» номер міг хтось зайняти.
+  if (pend.field === 'phone') {
+    const norm = normalizePhone(pend.value);
+    const other = await phoneOwner(norm, cid, userId);
+    if (other) { await ack(); await clearWaiting(userId); await phoneTaken(s, userId, cid, c, norm, other); return true; }
+  }
+  await saveClientField(userId, row, pend.field, pend.value);
+  await clearWaiting(userId);
+  await ack('Збережено');
+  const label = pend.field === 'name' ? 'імʼя' : 'телефон';
+  const shown = pend.field === 'name' ? pend.value : phoneLabel(pend.value);
+  const whoNew = pend.field === 'name' ? genitiveName(pend.value) : who;
+  await sendTelegramKeyboard(s.token, s.chatId, `Оновив ${label} ${esc(whoNew)}: ${esc(shown)}. У срм теж.`,
+    [[{ text: 'Картка клієнта', callback_data: `p:c:${cid}` }]]);
+  return true;
+}
+
+// target у pult_state це текст: «id|поле|значення», значення може містити «|».
+function parseEditTarget(t) {
+  const [cid, field, ...rest] = String(t || '').split('|');
+  return cid && field ? { cid, field, value: rest.join('|') } : null;
+}
+
+async function phoneTaken(s, userId, cid, c, norm, other) {
+  const mine = Number(other.manager_id) === Number(userId);
+  const rows = mine
+    ? [[{ text: `Відкрити ${firstNameOf(other.name) || 'картку'}`, callback_data: `p:c:${other.id}` },
+        { text: 'Інший номер', callback_data: `p:ep:${cid}` }], [editBack(cid)]]
+    : [[{ text: 'Інший номер', callback_data: `p:ep:${cid}` }], [editBack(cid)]];
+  const where = mine ? `уже в картці ${esc(genitiveName(other.name))}` : 'уже в клієнта іншого менеджера';
+  await sendTelegramKeyboard(s.token, s.chatId,
+    `Номер ${esc(phoneLabel(norm))} ${where}. ${esc(firstNameOf(c.name) ? dativeName(c.name) || firstNameOf(c.name) : 'Клієнту')} не ставлю.`, rows);
+}
+
+async function saveClientField(userId, row, field, value) {
+  const c = row.data || {};
+  if (field === 'name') {
+    const updated = addHistory({ ...c, name: value }, 'name_changed', `Імʼя змінено з бота: ${c.name || '—'} → ${value}`);
+    await pool.query('UPDATE clients SET data = $1, updated_at = now() WHERE id = $2 AND manager_id = $3',
+      [updated, row.id, userId]);
+    return;
+  }
+  const norm = normalizePhone(value);
+  const updated = addHistory({ ...c, phone: phoneLabel(norm) }, 'phone_changed',
+    `Телефон змінено з бота: ${c.phone ? phoneLabel(c.phone) : '—'} → ${phoneLabel(norm)}`);
+  await pool.query('UPDATE clients SET data = $1, phone_norm = $2, updated_at = now() WHERE id = $3 AND manager_id = $4',
+    [updated, norm, row.id, userId]);
+}
+
+// Текст після «Імʼя» чи «Телефон»: перевірка, тоді «було / буде» з «Зберегти».
+async function editText(userId, s, state, text) {
+  const [cid, field] = String(state.target || '').split('|');
+  const row = await clientCard(cid, userId);
+  if (!row) { await clearWaiting(userId); await sendTelegramMessage(s.token, s.chatId, 'Картки вже немає.'); return true; }
+  const c = row.data || {};
+  const who = genitiveName(c.name);
+  const raw = String(text || '').trim();
+  if (field === 'name') {
+    const name = raw.replace(/\s+/g, ' ');
+    if (name.length < 2 || name.length > NAME_MAX || !/\p{L}/u.test(name)) {
+      await sendTelegramKeyboard(s.token, s.chatId, `Не схоже на імʼя. Напиши імʼя ${esc(who)}, наприклад «Ірина Мельник».`, [[editBack(cid)]]);
+      return true;
+    }
+    if (name === (c.name || '')) {
+      await clearWaiting(userId);
+      await sendTelegramKeyboard(s.token, s.chatId, 'Це те саме імʼя, нічого не міняю.', [[editBack(cid)]]);
+      return true;
+    }
+    await setWaiting(userId, 'editok', `${cid}|name|${name}`);
+    await sendTelegramKeyboard(s.token, s.chatId,
+      `Імʼя клієнта\nбуло ${esc(c.name || 'не вказано')}\nбуде <b>${esc(name)}</b>`,
+      [[{ text: 'Зберегти', callback_data: `p:eok:${cid}` }, { text: 'Скасувати', callback_data: `p:ex:${cid}` }]]);
+    return true;
+  }
+  const norm = normalizePhone(raw);
+  const digits = (norm || '').replace(/\D/g, '');
+  if (!norm || digits.length < 10 || digits.length > 15 || /\p{L}/u.test(raw)) {
+    await sendTelegramKeyboard(s.token, s.chatId, `Не побачив номера. Напиши новий номер ${esc(who)}, наприклад 067 123 44 55.`, [[editBack(cid)]]);
+    return true;
+  }
+  if (norm === row.phone_norm) {
+    await clearWaiting(userId);
+    await sendTelegramKeyboard(s.token, s.chatId, 'Це той самий номер, нічого не міняю.', [[editBack(cid)]]);
+    return true;
+  }
+  const other = await phoneOwner(norm, cid, userId);
+  if (other) { await clearWaiting(userId); await phoneTaken(s, userId, cid, c, norm, other); return true; }
+  await setWaiting(userId, 'editok', `${cid}|phone|${norm}`);
+  await sendTelegramKeyboard(s.token, s.chatId,
+    `Телефон ${esc(who)}\nбуло ${esc(c.phone ? phoneLabel(c.phone) : 'не вказано')}\nбуде <b>${esc(phoneLabel(norm))}</b>`,
+    [[{ text: 'Зберегти', callback_data: `p:eok:${cid}` }, { text: 'Скасувати', callback_data: `p:ex:${cid}` }]]);
   return true;
 }
 
@@ -1203,6 +1366,13 @@ async function handlePultText(userId, s, text) {
   }
 
   if (state.waiting === 'tmove' || state.waiting === 'tnew') return taskTimeText(userId, s, state, text);
+  if (state.waiting === 'edit') return editText(userId, s, state, text);
+  if (state.waiting === 'editok') {
+    const pend = parseEditTarget(state.target);
+    await sendTelegramKeyboard(s.token, s.chatId, 'Тисни «Зберегти» або «Скасувати».',
+      [[{ text: 'Зберегти', callback_data: `p:eok:${pend.cid}` }, { text: 'Скасувати', callback_data: `p:ex:${pend.cid}` }]]);
+    return true;
+  }
 
   const row = await clientCard(state.target, userId);
   if (!row) { await clearWaiting(userId); await sendTelegramMessage(s.token, s.chatId, 'Картки вже немає.'); return true; }

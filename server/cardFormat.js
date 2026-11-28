@@ -97,4 +97,10 @@ function accusativeFirst(name) {
   return g === 'клієнта' ? '' : g;
 }
 
-module.exports = { isoKyiv, dateUA, timeUA, uid, addHistory, notesText, appendNote, stageLabel, OBJECT_STATUS, objectStatusLabel, roomsLabel, areaLabel, genitiveName, firstNameOf, isFemaleName, accusativeFirst };
+// Номер так, як його читає людина: 067 123 44 55. Чужий формат лишається як є.
+function phoneLabel(phone) {
+  const d = String(phone || '').replace(/\D/g, '').replace(/^380/, '0');
+  return d.length === 10 ? `${d.slice(0, 3)} ${d.slice(3, 6)} ${d.slice(6, 8)} ${d.slice(8)}` : String(phone || '');
+}
+
+module.exports = { phoneLabel, isoKyiv, dateUA, timeUA, uid, addHistory, notesText, appendNote, stageLabel, OBJECT_STATUS, objectStatusLabel, roomsLabel, areaLabel, genitiveName, firstNameOf, isFemaleName, accusativeFirst };

@@ -6,7 +6,7 @@ const { upsertClientAndNotify } = require('../clientOps');
 const { sendTelegramMessage, sendTelegramKeyboard, answerCallbackQuery, getFilePath, downloadFileAsBase64, TASK_LABELS, addDaysISO, kyivTodayISO, taskWord, taskWhenWord } = require('../telegram');
 const { extractBuyers, extractTextUpdate, extractPersonalTodo, extractClientTaskByName, extractNewClientFromText, extractBudgetAndNeed, extractTaskFromText } = require('../aiIntake');
 const { STAGES, DEAL_STAGE_ID } = require('../stages');
-const { stageLabel, genitiveName, firstNameOf, isFemaleName, accusativeFirst } = require('../cardFormat');
+const { stageLabel, genitiveName, firstNameOf, isFemaleName, accusativeFirst, phoneLabel } = require('../cardFormat');
 const objectDialog = require('./objectDialog');
 const objectIntake = require('../objectIntake');
 const leads = require('../leads');
@@ -210,10 +210,6 @@ function genitiveFirst(name) {
   const w = firstNameOf(name);
   const g = w ? genitiveName(w) : 'клієнта';
   return g === 'клієнта' ? '' : g;
-}
-function phoneLabel(phone) {
-  const d = String(phone || '').replace(/\D/g, '').replace(/^380/, '0');
-  return d.length === 10 ? `${d.slice(0, 3)} ${d.slice(3, 6)} ${d.slice(6, 8)} ${d.slice(8)}` : String(phone || '');
 }
 function usd(n) { return Number(n).toLocaleString('uk-UA').replace(/\s/g, ' ') + ' $'; }
 function budgetLabel(c) {
