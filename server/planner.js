@@ -434,6 +434,20 @@ async function crmFacts(pool, userIds, since, until) {
 
 // ───────────────────────────── прогрес ─────────────────────────────
 
+// Загальний відсоток місяця з пунктів плану. Одна функція на дві сторінки:
+// менеджер у себе і власник у «Плані команди» мають бачити те саме число.
+// Доки це рахувалося у двох місцях по-різному — по картках в одному, по
+// пунктах в іншому, — людина бачила 10% у себе і нуль у зведенні.
+//
+// Кожен пункт важить однаково, перевиконання не тягне вгору, пункт без норми
+// у середнє не входить.
+function overallFromLines(lines) {
+  const counted = lines.filter(l => l.quota > 0);
+  if (!counted.length) return { pct: 0, raw: 0, counted };
+  const raw = counted.reduce((s, l) => s + Math.min(1, l.done / l.quota), 0) / counted.length * 100;
+  return { pct: Math.round(raw), raw, counted };
+}
+
 function pct(done, total) {
   if (!total) return 0;
   return Math.min(100, Math.round((done / total) * 100));
@@ -549,10 +563,7 @@ async function managerView(pool, userId) {
     dealsLine,
   ].map(l => ({ ...l, pct: pct(l.done, l.quota), left: Math.max(0, l.quota - l.done) }));
 
-  const counted = lines.filter(l => l.quota > 0);
-  const overallPct = counted.length
-    ? Math.round(counted.reduce((s, l) => s + Math.min(1, l.done / l.quota), 0) / counted.length * 100)
-    : 0;
+  const { pct: overallPct, counted } = overallFromLines(lines);
 
   return {
     calendar: cal,
@@ -618,7 +629,7 @@ async function overview(pool) {
   const settings = await getSettings(pool);
 
   const { rows: managers } = await pool.query(
-    `SELECT id, display_name FROM users WHERE active AND role IN ('manager', 'admin') ORDER BY display_name`
+    `SELECT id, display_name FROM users WHERE active AND in_planner ORDER BY display_name`
   );
   if (!managers.length) return { calendar: cal, settings, managers: [] };
 
@@ -666,6 +677,24 @@ async function overview(pool) {
   );
   const byMonth = new Map(monthRows.map(r => [r.user_id, r]));
 
+  // Пункти плану по кожному менеджеру — щоб загальний відсоток у зведенні
+  // рахувався тією самою функцією, що й у менеджера на його сторінці.
+  const { rows: lineRows } = await pool.query(
+    `SELECT t.user_id, t.action_id,
+            count(*)::int AS quota,
+            count(*) FILTER (WHERE t.column_name = 'done')::int AS done
+     FROM plan_tasks t
+     WHERE t.user_id = ANY($1::int[]) AND t.month_key = $2 AND NOT t.custom
+       AND t.action_id IS NOT NULL
+     GROUP BY 1, 2`,
+    [ids, cal.month_key]
+  );
+  const linesByUser = new Map();
+  for (const r of lineRows) {
+    if (!linesByUser.has(r.user_id)) linesByUser.set(r.user_id, []);
+    linesByUser.get(r.user_id).push({ done: r.done, quota: r.quota });
+  }
+
   const facts = await crmFacts(pool, ids, cal.month_start, cal.month_end);
 
   // «Відстає» — не просто «менше 100%», бо 100% буває лише в останній день.
@@ -684,20 +713,32 @@ async function overview(pool) {
       const w = byWeek.get(m.id) || { total: 0, done: 0, overdue: 0 };
       const mo = byMonth.get(m.id) || { total: 0, done: 0, due: 0 };
       const f = facts(m.id);
-      const monthPct = pct(mo.done, mo.total);
       const t = byToday.get(m.id) || { total: 0, done: 0 };
+
+      // Той самий набір пунктів, що й у менеджера на його сторінці: дії з
+      // виданими картками плюс клієнти та угоди з воронки.
+      const overall = overallFromLines([
+        ...(linesByUser.get(m.id) || []),
+        { done: f.clients, quota: settings.clients_per_month },
+        { done: f.deals, quota: settings.deals_per_month },
+      ]);
+
       return {
         id: m.id,
         name: m.display_name,
         today: { done: t.done, total: t.total, pct: pct(t.done, t.total) },
         week: { done: w.done, total: w.total, pct: pct(w.done, w.total), overdue: w.overdue },
-        month: { done: mo.done, total: mo.total, pct: monthPct },
+        month: { done: mo.done, total: mo.total, pct: pct(mo.done, mo.total) },
+        // Головне число картки — рахується так само, як у менеджера. `raw`
+        // потрібен інтерфейсу, щоб не показати «0%» там, де прогрес є, але
+        // менший за пів відсотка.
+        overall: { pct: overall.pct, raw: overall.raw, lines: overall.counted.length },
         clients: { done: f.clients, quota: settings.clients_per_month, pct: pct(f.clients, settings.clients_per_month) },
         deals: { done: f.deals, quota: settings.deals_per_month, pct: pct(f.deals, settings.deals_per_month) },
         // Людина без жодної виданої задачі не «відстає» — їй просто ще нічого
         // не поставили. Позначати її червоним означає ховати тих, хто справді
         // не встигає.
-        behind: w.total > 0 && monthPct + 15 < expectedPct,
+        behind: w.total > 0 && overall.pct + 15 < expectedPct,
       };
     }),
   };
@@ -709,7 +750,7 @@ async function overview(pool) {
 // нікому.
 async function refreshAll(pool) {
   const { rows } = await pool.query(
-    `SELECT id FROM users WHERE active AND role IN ('manager', 'admin')`
+    `SELECT id FROM users WHERE active AND in_planner`
   );
   for (const r of rows) {
     await ensureTasks(pool, r.id).catch(err =>

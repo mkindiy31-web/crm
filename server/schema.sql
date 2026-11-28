@@ -305,6 +305,23 @@ SELECT * FROM (VALUES
 ) AS v(title, quota, period, sort_order, takes_ideas)
 WHERE NOT EXISTS (SELECT 1 FROM plan_actions);
 
+-- Кого показувати в «Плані команди» і в звітах. Власник, бухгалтер чи людина,
+-- яка не веде контент, у зведенні лише додають порожніх рядків.
+--
+-- DO-блок, а не простий ALTER з UPDATE: вимкнути адмінів треба рівно один раз,
+-- при появі колонки. Інакше кожен перезапуск сервера знову ховав би адміна,
+-- якого власник свідомо повернув у зведення.
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_name = 'users' AND column_name = 'in_planner'
+  ) THEN
+    ALTER TABLE users ADD COLUMN in_planner BOOLEAN NOT NULL DEFAULT true;
+    UPDATE users SET in_planner = false WHERE role = 'admin';
+  END IF;
+END $$;
+
 -- ── Банк ідей ──
 --
 -- Спільний на всю агенцію: власник (або скрипт, що розбирає аналітику) кидає

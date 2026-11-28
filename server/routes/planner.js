@@ -133,6 +133,30 @@ router.get('/overview', requireAdmin, async (req, res) => {
   res.json(await planner.overview(pool));
 });
 
+// Хто взагалі є в системі і кого показувати в зведенні. Повертає всіх
+// активних, щоб власник міг повернути прибраного назад — інакше людина
+// зникала б назавжди, без способу її знайти.
+router.get('/people', requireAdmin, async (req, res) => {
+  const { rows } = await pool.query(
+    `SELECT id, display_name, role, in_planner FROM users
+     WHERE active ORDER BY in_planner DESC, display_name`
+  );
+  res.json(rows);
+});
+
+// Прибрати людину зі зведення чи повернути. Особистий планер у неї лишається
+// робочим: це про те, за ким стежить власник, а не про доступ.
+router.patch('/people/:id', requireAdmin, async (req, res) => {
+  const show = !!(req.body || {}).inPlanner;
+  const { rows } = await pool.query(
+    `UPDATE users SET in_planner = $1 WHERE id = $2 AND active
+     RETURNING id, display_name, in_planner`,
+    [show, parseInt(req.params.id, 10)]
+  );
+  if (!rows.length) return res.status(404).json({ error: 'Користувача не знайдено' });
+  res.json(rows[0]);
+});
+
 // Дошка конкретного менеджера очима власника — щоб побачити, що саме стоїть,
 // а не тільки відсоток.
 router.get('/manager/:id', requireAdmin, async (req, res) => {

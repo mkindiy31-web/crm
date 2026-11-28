@@ -927,6 +927,21 @@
                      box-shadow: 0 6px 20px rgba(0,0,0,.22); }
   .pl-person-behind { border-color: rgba(192,80,80,.35); }
   .pl-person-top { display: flex; align-items: center; gap: 13px; }
+  /* Хрестик показується при наведенні: він потрібен рідко, а картку треба
+     читати, а не розглядати кнопки. */
+  .pl-person-hide { margin-left: auto; align-self: flex-start; background: none; border: none;
+                    color: var(--text-m); font-size: 12px; cursor: pointer; padding: 2px 4px;
+                    opacity: 0; transition: opacity .14s, color .14s; }
+  .pl-person:hover .pl-person-hide { opacity: 1; }
+  .pl-person-hide:hover { color: #c05050; }
+
+  .pl-hidden { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 14px;
+               font-size: 11px; color: var(--text-m); }
+  .pl-hidden button { background: var(--bg2); border: 1px solid var(--border); border-radius: 99px;
+                      color: var(--text-s); font-size: 11px; padding: 4px 10px; cursor: pointer;
+                      transition: border-color .14s, color .14s; }
+  .pl-hidden button:hover { border-color: var(--border-s); color: var(--text); }
+  .pl-hidden button i { font-style: normal; color: #50a870; font-weight: 700; margin-left: 2px; }
   .pl-person-ring { position: relative; width: 64px; height: 64px; flex-shrink: 0; }
   .pl-person-ring svg { width: 64px; height: 64px; transform: rotate(-90deg); }
   .pl-person-ring span { position: absolute; inset: 0; display: flex; align-items: center;
@@ -6949,7 +6964,11 @@ function plTeamHeroHtml(d) {
   const ms = d.managers;
   const sum = (f) => ms.reduce((s, m) => s + f(m), 0);
   const monthDone = sum(m => m.month.done), monthTotal = sum(m => m.month.total);
-  const teamPct = monthTotal ? Math.round(monthDone / monthTotal * 100) : 0;
+  // Середнє по людях, а не сума карток: інакше один активний серед багатьох
+  // неактивних тоне, і команда з реальним прогресом показує нуль. Міряємо тим
+  // самим числом, що стоїть на картці кожного.
+  const teamRaw = ms.length ? ms.reduce((s, m) => s + (m.overall ? m.overall.raw : 0), 0) / ms.length : 0;
+  const teamPct = Math.round(teamRaw);
   const behind = ms.filter(m => m.behind);
   const overdue = sum(m => m.week.overdue);
 
@@ -7015,7 +7034,8 @@ function plTeamHeroHtml(d) {
 // де. Клік відкриває дошку цієї людини.
 function plPersonCardHtml(m, i, d) {
   const R = 26, C = 2 * Math.PI * R;
-  const tone = plBarClass(m.month.pct, d.expectedPct);
+  const own = m.overall || { pct: m.month.pct, raw: m.month.pct };
+  const tone = plBarClass(own.pct, d.expectedPct);
   const medal = ['🥇', '🥈', '🥉'][i] || '';
 
   return `
@@ -7027,14 +7047,16 @@ function plPersonCardHtml(m, i, d) {
             <circle class="pl-ring-bg" cx="32" cy="32" r="${R}" style="stroke-width:6"></circle>
             <circle class="pl-ring-fg ${tone}" cx="32" cy="32" r="${R}" style="stroke-width:6"
                     stroke-dasharray="${C.toFixed(1)}" stroke-dashoffset="${C.toFixed(1)}"
-                    data-c="${C.toFixed(1)}" data-pct="${m.month.pct}"></circle>
+                    data-c="${C.toFixed(1)}" data-pct="${own.pct}"></circle>
           </svg>
-          <span>${m.month.pct}<i>%</i></span>
+          <span>${plPctLabel(own)}<i>%</i></span>
         </div>
         <div class="pl-person-id">
           <div class="pl-person-name">${medal ? `<em>${medal}</em>` : ''}${escHtml(m.name)}</div>
           <div class="pl-person-state">${m.behind ? '▼ відстає' : '▲ у графіку'}</div>
         </div>
+        <button class="pl-person-hide" title="Прибрати зі зведення"
+                onclick="event.stopPropagation();plShowPerson(${m.id}, false)">✕</button>
       </div>
 
       <div class="pl-person-rows">
@@ -7044,6 +7066,28 @@ function plPersonCardHtml(m, i, d) {
         <div><span>Прострочено</span><b class="${m.week.overdue ? 'pl-late' : ''}">${m.week.overdue || '—'}</b></div>
       </div>
     </div>`;
+}
+
+// Прибрати людину зі зведення або повернути. Її власний планер працює далі —
+// змінюється лише те, за ким стежить власник.
+async function plShowPerson(id, show) {
+  const res = await fetch(`/api/planner/people/${id}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ inPlanner: show }),
+  });
+  if (!res.ok) return showToast('❌ Не вдалося змінити');
+  const p = await res.json();
+  showToast(show ? `✅ ${p.display_name} у зведенні` : `${p.display_name} прибрано зі зведення`);
+  return renderPlannerTeamView();
+}
+
+// Відсоток для кільця. Якщо робота є, але її менше за пів відсотка, округлення
+// до нуля — неправда: людина щось зробила, а бачить «0%». У такому разі
+// показуємо «<1».
+function plPctLabel(v) {
+  if (v.pct === 0 && v.raw > 0) return '<1';
+  return v.pct;
 }
 
 function plBehindWord(n) {
@@ -7056,9 +7100,10 @@ async function renderPlannerTeamView() {
   const wrap = document.getElementById('board-wrap');
   wrap.innerHTML = `<div class="pl-wrap"><div style="color:var(--text-m);font-size:13px;">Завантаження…</div></div>`;
 
-  const [ovRes, tplRes] = await Promise.all([
+  const [ovRes, tplRes, peopleRes] = await Promise.all([
     fetch('/api/planner/overview'),
     fetch('/api/planner/template'),
+    fetch('/api/planner/people'),
   ]);
   if (!ovRes.ok || !tplRes.ok) {
     wrap.innerHTML = `<div class="pl-wrap"><div style="color:#c05050;font-size:13px;">Доступно лише власнику</div></div>`;
@@ -7066,6 +7111,8 @@ async function renderPlannerTeamView() {
   }
   _plTeam = await ovRes.json();
   const tpl = await tplRes.json();
+  const people = peopleRes.ok ? await peopleRes.json() : [];
+  const hidden = people.filter(p => !p.in_planner);
 
   const d = _plTeam;
   const behind = d.managers.filter(m => m.behind);
@@ -7080,6 +7127,13 @@ async function renderPlannerTeamView() {
           ? [...d.managers].sort((a, b) => b.month.pct - a.month.pct).map((m, i) => plPersonCardHtml(m, i, d)).join('')
           : `<div style="color:var(--text-m);font-size:13px;">Немає активних менеджерів</div>`}
       </div>
+
+      ${hidden.length ? `
+        <div class="pl-hidden">
+          <span>Не показуються у зведенні:</span>
+          ${hidden.map(p => `<button onclick="plShowPerson(${p.id}, true)" title="Повернути у зведення">
+            ${escHtml(p.display_name)} <i>+</i></button>`).join('')}
+        </div>` : ''}
 
       <div class="pl-section">Ціль агенції</div>
       <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;margin-bottom:8px;">
@@ -7427,6 +7481,18 @@ async function testTgNotification() {
   setTimeout(pollNotifications, 5000);
 })();
 
+// Коротке повідомлення внизу екрана. Жила всередині initVoice, під раннім
+// виходом «немає розпізнавання мови» — тобто зовні її не існувало взагалі, і
+// кожен із двох десятків викликів по сторінці впав би з ReferenceError. Не
+// спливало тому, що всі вони стояли на шляхах помилок, куди рідко потрапляють.
+function showToast(msg, duration) {
+  const toast = document.getElementById('voice-toast');
+  if (!toast) return;
+  toast.textContent = msg;
+  toast.classList.add('show');
+  if (duration !== 0) setTimeout(() => toast.classList.remove('show'), duration || 2600);
+}
+
 // ═══════════════════════════════════════════
 // VOICE INPUT — Ctrl+Shift+M
 // ═══════════════════════════════════════════
@@ -7437,12 +7503,6 @@ async function testTgNotification() {
 
   let isListening = false;
   let activeField = null;
-
-  function showToast(msg, duration) {
-    toast.textContent = msg;
-    toast.classList.add('show');
-    if (duration) setTimeout(() => toast.classList.remove('show'), duration);
-  }
 
   function getActiveField() {
     const el = document.activeElement;
@@ -7460,7 +7520,7 @@ async function testTgNotification() {
 
   rec.onstart = () => {
     isListening = true;
-    showToast('🎤 Говоріть... (Ctrl+Shift+M — зупинити)');
+    showToast('🎤 Говоріть... (Ctrl+Shift+M — зупинити)', 0); // 0 = висить, поки не зупинять
   };
 
   rec.onresult = (e) => {
@@ -7469,7 +7529,7 @@ async function testTgNotification() {
       if (e.results[i].isFinal) final += e.results[i][0].transcript;
       else interim += e.results[i][0].transcript;
     }
-    if (interim) showToast('💬 ' + interim);
+    if (interim) showToast('💬 ' + interim, 0);
     if (final && activeField) {
       const sep = activeField.value && !activeField.value.endsWith(' ') && !activeField.value.endsWith('\n') ? ' ' : '';
       activeField.value += sep + final.trim();
