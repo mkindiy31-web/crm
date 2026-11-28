@@ -311,6 +311,10 @@ async function matchFor(client) {
 
 // ── waiting state ───────────────────────────────────────────────────────────
 
+// Кроки, що чекають від менеджера текст. Альбом і фото сюди не входять: їх ведуть свої кнопки.
+const TEXT_STATES = new Set(['note', 'call', 'price', 'tmove', 'tnew', 'edit', 'editok']);
+const TEXT_TTL_MS = 30 * 60 * 1000;
+
 async function setWaiting(userId, waiting, target) {
   await pool.query(
     `INSERT INTO pult_state (user_id, waiting, target, updated_at)
@@ -383,6 +387,13 @@ async function handlePultCallback(userId, s, data, cqId) {
   const { role } = await userRole(userId);
   const today = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Kyiv' });
   await refreshStaleTerm();
+  // Пішов з текстового кроку іншою кнопкою: крок закривається, інакше наступний звичайний
+  // текст (новий клієнт з номером) ліг би нотаткою, ціною чи телефоном зовсім іншої картки.
+  // Кнопки, що відкривають новий крок, ставлять його вже після цього.
+  {
+    const st = await getWaiting(userId);
+    if (st && TEXT_STATES.has(st.waiting) && !(EDIT_ACTIONS.has(action) && st.waiting.startsWith('edit'))) await clearWaiting(userId);
+  }
 
   if (action === 'o' && !id) { await ack(); await showObjects(userId, s); return true; }
   if (action === 'c') {
@@ -658,13 +669,15 @@ async function phoneTaken(s, userId, cid, c, norm, other) {
 async function saveClientField(userId, row, field, value) {
   const c = row.data || {};
   if (field === 'name') {
-    const updated = addHistory({ ...c, name: value }, 'name_changed', `Імʼя змінено з бота: ${c.name || '—'} → ${value}`);
+    const updated = addHistory({ ...c, name: value }, 'info_updated', `Імʼя змінено з бота: ${c.name || '—'} → ${value}`);
     await pool.query('UPDATE clients SET data = $1, updated_at = now() WHERE id = $2 AND manager_id = $3',
       [updated, row.id, userId]);
     return;
   }
   const norm = normalizePhone(value);
-  const updated = addHistory({ ...c, phone: phoneLabel(norm) }, 'phone_changed',
+  // Цифрами, як номер нового клієнта з бота: пошук у срм шукає номер буквально.
+  const stored = /^380\d{9}$/.test(norm) ? norm.replace(/^380/, '0') : '+' + norm;
+  const updated = addHistory({ ...c, phone: stored }, 'info_updated',
     `Телефон змінено з бота: ${c.phone ? phoneLabel(c.phone) : '—'} → ${phoneLabel(norm)}`);
   await pool.query('UPDATE clients SET data = $1, phone_norm = $2, updated_at = now() WHERE id = $3 AND manager_id = $4',
     [updated, norm, row.id, userId]);
@@ -680,7 +693,7 @@ async function editText(userId, s, state, text) {
   const raw = String(text || '').trim();
   if (field === 'name') {
     const name = raw.replace(/\s+/g, ' ');
-    if (name.length < 2 || name.length > NAME_MAX || !/\p{L}/u.test(name)) {
+    if (name.length < 2 || name.length > NAME_MAX || !/\p{L}/u.test(name) || (name.match(/\d/g) || []).length >= 7) {
       await sendTelegramKeyboard(s.token, s.chatId, `Не схоже на імʼя. Напиши імʼя ${esc(who)}, наприклад «Ірина Мельник».`, [[editBack(cid)]]);
       return true;
     }
@@ -1366,12 +1379,15 @@ async function handlePultText(userId, s, text) {
   }
 
   if (state.waiting === 'tmove' || state.waiting === 'tnew') return taskTimeText(userId, s, state, text);
-  if (state.waiting === 'edit') return editText(userId, s, state, text);
-  if (state.waiting === 'editok') {
-    const pend = parseEditTarget(state.target);
-    await sendTelegramKeyboard(s.token, s.chatId, 'Тисни «Зберегти» або «Скасувати».',
-      [[{ text: 'Зберегти', callback_data: `p:eok:${pend.cid}` }, { text: 'Скасувати', callback_data: `p:ex:${pend.cid}` }]]);
-    return true;
+  // Текстовий крок, покинутий понад 30 хвилин тому, текст уже не забирає: людина пише про інше.
+  if (TEXT_STATES.has(state.waiting) && Date.now() - new Date(state.updated_at).getTime() > TEXT_TTL_MS) {
+    await clearWaiting(userId);
+    return false;
+  }
+  if (state.waiting === 'edit' || state.waiting === 'editok') {
+    // Новий текст після «було / буде» це нове значення того самого поля.
+    const [cid, field] = String(state.target || '').split('|');
+    return editText(userId, s, { ...state, target: `${cid}|${field}` }, text);
   }
 
   const row = await clientCard(state.target, userId);
