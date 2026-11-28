@@ -31,6 +31,7 @@ const automationsRouter = require('./routes/automations');
 const backupRouter = require('./routes/backup');
 const todosRouter = require('./routes/todos');
 const plannerRouter = require('./routes/planner');
+const dealsRouter = require('./routes/deals');
 
 const app = express();
 app.set('trust proxy', 1);
@@ -63,6 +64,8 @@ app.use('/api/todos', auth.requireAuth, todosRouter);
 // Перевірка на адміна сидить усередині роутера, а не тут: частина маршрутів
 // планера належить менеджеру, частина — лише власнику.
 app.use('/api/planner', auth.requireAuth, plannerRouter);
+// Звіти по угодах: менеджер бачить свої, адмін — усі (перевірка всередині).
+app.use('/api/deals', auth.requireAuth, dealsRouter);
 app.use('/api/admin/managers', auth.requireAuth, auth.requireAdmin, managersRouter);
 app.use('/api/admin/automations', auth.requireAuth, auth.requireAdmin, automationsRouter);
 app.use('/api/admin/backup', auth.requireAuth, auth.requireAdmin, backupRouter);

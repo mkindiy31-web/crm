@@ -1,14 +1,14 @@
 // Планер менеджера: місячна ціль агенції, розкладена до окремої картки на день.
 //
-// Дві цифри — клієнти і угоди — сюди не вписуються руками: їх бере `events`,
-// та сама таблиця, з якої читають «Аналітика» і щотижневий зріз власнику. Усе
-// інше — пости, відео, ексклюзиви — CRM бачити не може, тому це картки на
-// дошці, які менеджер закриває сам.
+// Клієнтів сюди ніхто не вписує руками — їх бере `events`, та сама таблиця, з
+// якої читають «Аналітика» і щотижневий зріз власнику. Угоди бере deals.js зі
+// звітів після угоди. Решта — пости, відео, ексклюзиви — CRM бачити не може,
+// тому це картки на дошці, які менеджер закриває сам.
 //
 // Межі тижня й місяця рахує Postgres у Europe/Kyiv, як у weeklyBrief.js:
 // date_trunc('week', …) починає тиждень з понеділка, а перехід на зимовий час
 // наприкінці жовтня не зсуває межу на годину.
-const { DEAL_STAGE_ID } = require('./stages');
+const dealsLib = require('./deals');
 
 // ───────────────────────────── календар ─────────────────────────────
 
@@ -419,23 +419,15 @@ function ideaSlotsByChannel(tasks, actions) {
 // чесніше, ніж домальовувати цифру з іншого джерела.
 async function crmFacts(pool, userIds, since, until) {
   const { rows } = await pool.query(
-    // Угода — це клієнт, а не подія. Рахувати події «перехід на стадію Угода»
-    // не можна: картку вересневої угоди досить перетягнути туди-сюди,
-    // відновити з архіву чи просто перезберегти — і зʼявиться свіжа подія з
-    // датою цього місяця. Так вересневий клієнт потрапляв у листопадовий план
-    // і закривав його вдруге.
+    // Клієнт — це картка, а не подія. Рахуємо перше заведення кожної за всю
+    // історію і дивимось, чи припадає воно на потрібний місяць: повторне
+    // збереження тієї самої картки не має додавати ще одного клієнта.
     //
-    // Тому спершу зводимо події до першого потрапляння кожного клієнта в
-    // стадію «Угода» за всю історію, і вже тоді дивимось, чи припадає воно на
-    // потрібний місяць. Повторні заходи в ту саму стадію нічого не додають.
-    `WITH deal_first AS (
-       SELECT manager_id, client_id, min(created_at) AS at
-       FROM events
-       WHERE type = 'stage_change' AND (meta->>'toStage')::int = $4
-         AND manager_id = ANY($1::int[]) AND client_id IS NOT NULL
-       GROUP BY manager_id, client_id
-     ),
-     lead_first AS (
+    // Угод тут більше немає. Їх дає deals.js зі звітів після угоди: по
+    // воронці неможливо відрізнити одну угоду, де менеджер веде обидві
+    // сторони, від двох різних. Друге визначення тієї самої цифри рано чи
+    // пізно розійшлося б із першим — і вже двічі розходилося.
+    `WITH lead_first AS (
        SELECT manager_id, client_id, min(created_at) AS at
        FROM events
        WHERE type = 'lead_created'
@@ -444,14 +436,12 @@ async function crmFacts(pool, userIds, since, until) {
      )
      SELECT m.id AS manager_id,
        (SELECT count(*)::int FROM lead_first l
-         WHERE l.manager_id = m.id AND l.at >= $2 AND l.at < $3::date + 1) AS clients,
-       (SELECT count(*)::int FROM deal_first d
-         WHERE d.manager_id = m.id AND d.at >= $2 AND d.at < $3::date + 1) AS deals
+         WHERE l.manager_id = m.id AND l.at >= $2 AND l.at < $3::date + 1) AS clients
      FROM unnest($1::int[]) AS m(id)`,
-    [userIds, since, until, DEAL_STAGE_ID]
+    [userIds, since, until]
   );
-  const byUser = new Map(rows.map(r => [r.manager_id, { clients: r.clients, deals: r.deals }]));
-  return id => byUser.get(id) || { clients: 0, deals: 0 };
+  const byUser = new Map(rows.map(r => [r.manager_id, { clients: r.clients }]));
+  return id => byUser.get(id) || { clients: 0 };
 }
 
 // ───────────────────────────── прогрес ─────────────────────────────
@@ -566,7 +556,14 @@ async function managerView(pool, userId) {
   const weekDone = weekTasks.filter(t => t.column_name === 'done').length;
 
   const facts = await crmFacts(pool, [userId], cal.month_start, cal.month_end);
-  const { clients, deals } = facts(userId);
+  const { clients } = facts(userId);
+
+  // Угоди беремо зі звітів, а не з воронки: менеджер може вести обидві
+  // сторони однієї квартири, і два потрапляння у фінальну стадію дали б дві
+  // угоди замість однієї. Звіт один на угоду — див. deals.js.
+  const money = (await dealsLib.monthlyDeals(pool, [userId], cal.month_start, cal.month_end))(userId);
+  const pendingList = (await dealsLib.pendingDeals(pool, [userId]))(userId);
+  const deals = money.deals;
 
   const clientsLine = { key: 'clients', kind: 'crm', title: 'Нові клієнти', done: clients, quota: settings.clients_per_month };
   const dealsLine = { key: 'deals', kind: 'crm', title: 'Угоди', done: deals, quota: settings.deals_per_month };
@@ -627,7 +624,22 @@ async function managerView(pool, userId) {
       // Беремо вже порахований рядок зі списку, а не збираємо другий такий
       // самий: у ньому вже є і відсоток, і скільки лишилось.
       clients: lines.find(l => l.key === 'clients'),
-      deals: lines.find(l => l.key === 'deals'),
+      deals: {
+        ...lines.find(l => l.key === 'deals'),
+        // Картки у фінальній стадії, по яких звіту ще немає. Угода без звіту
+        // в план не йде, і менеджер має бачити це прямо, а не гадати, чому
+        // цифра не змінилась.
+        pending: pendingList.length,
+        pendingList,
+      },
+      // Гроші менеджера — тільки його власні. Чужі заробітки його не
+      // стосуються, тому в зведенні команди вони лежать окремо.
+      money: {
+        volume: money.volume,
+        commission: money.commission,
+        earned: money.earned,
+        shared: money.shared,
+      },
       // Усі пункти плану одним списком — для шкали й розбивки під нею.
       lines,
       overall: {
@@ -718,6 +730,9 @@ async function overview(pool) {
   }
 
   const facts = await crmFacts(pool, ids, cal.month_start, cal.month_end);
+  // Угоди й гроші — зі звітів, тим самим модулем, що й у менеджера.
+  const money = await dealsLib.monthlyDeals(pool, ids, cal.month_start, cal.month_end);
+  const pending = await dealsLib.pendingDeals(pool, ids);
 
   // «Відстає» — не просто «менше 100%», бо 100% буває лише в останній день.
   // Орієнтир спільний на всю команду: яка частка місячних карток уже мала
@@ -736,13 +751,15 @@ async function overview(pool) {
       const mo = byMonth.get(m.id) || { total: 0, done: 0, due: 0 };
       const f = facts(m.id);
       const t = byToday.get(m.id) || { total: 0, done: 0 };
+      const mn = money(m.id);
+      const pend = pending(m.id);
 
       // Той самий набір пунктів, що й у менеджера на його сторінці: дії з
-      // виданими картками плюс клієнти та угоди з воронки.
+      // виданими картками плюс клієнти з воронки та угоди зі звітів.
       const overall = overallFromLines([
         ...(linesByUser.get(m.id) || []),
         { done: f.clients, quota: settings.clients_per_month },
-        { done: f.deals, quota: settings.deals_per_month },
+        { done: mn.deals, quota: settings.deals_per_month },
       ]);
 
       return {
@@ -756,7 +773,14 @@ async function overview(pool) {
         // менший за пів відсотка.
         overall: { pct: overall.pct, raw: overall.raw, lines: overall.counted.length },
         clients: { done: f.clients, quota: settings.clients_per_month, pct: pct(f.clients, settings.clients_per_month) },
-        deals: { done: f.deals, quota: settings.deals_per_month, pct: pct(f.deals, settings.deals_per_month) },
+        deals: {
+          done: mn.deals, quota: settings.deals_per_month,
+          pct: pct(mn.deals, settings.deals_per_month),
+          pending: pend.length,
+        },
+        // Суми бачить лише власник — у менеджера свої лежать у його планері.
+        money: { volume: mn.volume, commission: mn.commission, earned: mn.earned,
+                 agency: mn.agency, shared: mn.shared },
         // Людина без жодної виданої задачі не «відстає» — їй просто ще нічого
         // не поставили. Позначати її червоним означає ховати тих, хто справді
         // не встигає.

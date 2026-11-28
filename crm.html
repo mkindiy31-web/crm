@@ -754,6 +754,49 @@
   .pl-bar.warn > i { background: #c9a227; }
   .pl-bar.bad > i { background: #c05050; }
 
+  /* ── звіт після угоди ── */
+  .dr-overlay { position: fixed; inset: 0; background: rgba(0,0,0,.6); z-index: 9000;
+                display: none; align-items: center; justify-content: center; padding: 20px;
+                overflow-y: auto; }
+  .dr-overlay.open { display: flex; }
+  .dr-box { background: var(--card-bg); border: 1px solid var(--border-s); border-radius: 12px;
+            width: 100%; max-width: 620px; padding: 22px 24px; margin: auto;
+            box-shadow: 0 20px 60px rgba(0,0,0,.5); }
+  .dr-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px;
+             margin-bottom: 18px; }
+  .dr-title { font-size: 17px; font-weight: 800; color: var(--accent-b); }
+  .dr-sub { font-size: 11px; color: var(--text-m); margin-top: 4px; }
+  .dr-x { background: none; border: none; color: var(--text-m); font-size: 16px; cursor: pointer; }
+  .dr-x:hover { color: var(--text); }
+
+  .dr-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+  .dr-wide { grid-column: 1 / -1; }
+  .dr-f { display: flex; flex-direction: column; gap: 5px; font-size: 10px;
+          letter-spacing: .06em; text-transform: uppercase; color: var(--text-m); font-weight: 700; }
+  .dr-f input { padding: 9px 11px; background: var(--bg2); border: 1px solid var(--border-s);
+                border-radius: 6px; color: var(--text); font-size: 13px; font-family: inherit;
+                text-transform: none; letter-spacing: 0; font-weight: 400; }
+  .dr-f input:focus { outline: none; border-color: var(--accent); }
+  .dr-check { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--text);
+              cursor: pointer; padding: 4px 0; }
+  .dr-partner { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px;
+                padding: 12px; background: var(--bg2); border-radius: 8px; }
+
+  .dr-hint { font-size: 11px; color: var(--text-m); margin: 14px 0 0; min-height: 16px; }
+  .dr-hint.dr-bad { color: #c05050; font-weight: 700; }
+
+  .dr-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 18px; }
+  .dr-actions button { padding: 10px 18px; border-radius: 7px; font-size: 12px; font-weight: 700;
+                       cursor: pointer; border: 1px solid var(--border-s); }
+  .dr-save { background: var(--accent-b); color: #0a0a0d; border-color: transparent !important; }
+  .dr-cancel { background: none; color: var(--text-s); }
+  .dr-del { background: none; color: #c05050; margin-right: auto; }
+
+  @media (max-width: 640px) {
+    .dr-grid, .dr-partner { grid-template-columns: 1fr; }
+    .dr-box { padding: 18px 16px; }
+  }
+
   /* ── головна ціль місяця ── */
   .pl-goal { display: grid; grid-template-columns: auto auto 1fr; gap: 20px; align-items: center;
              background: var(--card-bg); border: 1px solid var(--border-s); border-radius: 10px;
@@ -942,6 +985,17 @@
                       transition: border-color .14s, color .14s; }
   .pl-hidden button:hover { border-color: var(--border-s); color: var(--text); }
   .pl-hidden button i { font-style: normal; color: #50a870; font-weight: 700; margin-left: 2px; }
+
+  /* Борг по звітах — на видноті, бо без звіту угоди для плану немає. */
+  .pl-pending { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+                margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border);
+                font-size: 11px; color: #c05050; font-weight: 700; }
+  .pl-pending button { background: rgba(192,80,80,.1); border: 1px solid rgba(192,80,80,.35);
+                       border-radius: 99px; color: var(--text); font-size: 11px; font-weight: 400;
+                       padding: 5px 11px; cursor: pointer; transition: background .14s; }
+  .pl-pending button:hover { background: rgba(192,80,80,.2); }
+  .pl-pending button i { font-style: normal; color: #c05050; font-weight: 700; margin-left: 4px; }
+  .pl-person-rows b i { font-style: normal; font-weight: 700; font-size: 10px; }
   .pl-person-ring { position: relative; width: 64px; height: 64px; flex-shrink: 0; }
   .pl-person-ring svg { width: 64px; height: 64px; transform: rotate(-90deg); }
   .pl-person-ring span { position: absolute; inset: 0; display: flex; align-items: center;
@@ -1045,6 +1099,9 @@
   <div class="bottom-nav-item" data-view="archive" onclick="showView('archive', null)"><span class="icon">📦</span><span>Архів</span></div>
   <div class="bottom-nav-item" onclick="toggleSidebar()"><span class="icon">☰</span><span>Ще</span></div>
 </nav>
+
+<!-- ЗВІТ ПІСЛЯ УГОДИ -->
+<div class="dr-overlay" id="dr-overlay" onclick="if(event.target===this)closeDealReport()"></div>
 
 <!-- CATALOG LIGHTBOX -->
 <div class="lightbox-overlay" id="lightbox-overlay" onclick="if(isOverlaySelfClick(event))closeLightbox()">
@@ -1856,6 +1913,9 @@ function onEnteredDealStage(client) {
   }
   _justClosedDealIds.add(client.id);
   launchConfetti(client);
+  // Угоду в плані зараховує звіт, а не стадія, тож форма відкривається
+  // одразу: поки її не заповнили, угоди для плану просто немає.
+  setTimeout(() => openDealReport('client', client.id, client.name || ''), 900);
 }
 
 // ── OWNER STAGES ─────────────────────────────────────────────────────
@@ -1872,6 +1932,9 @@ const OWNER_STAGES = [
   // зараховується і звіту по комісії не вимагає — комісії не було.
   { id: 6, name: 'Продав без нас',           icon: '🚫', color: '#8a5050' },
 ];
+// Стадія «Продано» — наша угода, по ній потрібен звіт. Шукається за назвою, а
+// не числом, щоб не поїхала, якщо колись у воронку вставлять ще один етап.
+const OWNER_SOLD_STAGE = OWNER_STAGES.find(s => s.name === 'Продано').id;
 
 let owners = [];
 let clients = [];
@@ -2940,6 +3003,11 @@ function _onODUp(e) {
       owner.stage = stageId;
       saveOwners(); renderOwnersBoard();
       toast(`↪️ ${OWNER_STAGES[stageId].icon} ${OWNER_STAGES[stageId].name}`);
+      // «Продано» — це наша угода, по ній потрібен звіт. «Продав без нас»
+      // (стадія 6) форми не викликає: комісії там не було.
+      if (stageId === OWNER_SOLD_STAGE) {
+        setTimeout(() => openDealReport('owner', owner.id, owner.address || owner.name || ''), 400);
+      }
     }
   }
   _odId = null;
@@ -6492,12 +6560,170 @@ function plChannelLabel(key) {
   return c ? c.label : key;
 }
 
+// ═══════════════════════════════════════════
+// ЗВІТ ПІСЛЯ УГОДИ
+// ═══════════════════════════════════════════
+//
+// Відкривається, коли клієнт переїхав у «Угода» або власник у «Продано», а
+// також із планера, якщо звіт лишився незаповненим. Угоду в плані зараховує
+// саме він, тож форма — не формальність, а те, без чого угоди для плану немає.
+let _drCtx = null;
+
+async function openDealReport(source, sourceId, title) {
+  const existing = await (await fetch(`/api/deals/by-source/${source}/${encodeURIComponent(sourceId)}`)).json();
+  _drCtx = { source, sourceId };
+  const r = existing || {};
+  const today = isoToday();
+
+  const money = (v) => (v === undefined || v === null ? '' : v);
+  document.getElementById('dr-overlay').innerHTML = `
+    <div class="dr-box">
+      <div class="dr-head">
+        <div>
+          <div class="dr-title">${r.id ? 'Звіт по угоді' : 'Угода закрита — заповніть звіт'}</div>
+          <div class="dr-sub">${escHtml(title || 'Обʼєкт')} · ${source === 'owner' ? 'з боку власника' : 'з боку покупця'}</div>
+        </div>
+        <button class="dr-x" onclick="closeDealReport()">✕</button>
+      </div>
+
+      <div class="dr-grid">
+        <label class="dr-f dr-wide">Обʼєкт
+          <input id="dr-object" type="text" maxlength="300" value="${escHtml(r.object_title || title || '')}" placeholder="Адреса або назва обʼєкта">
+        </label>
+        <label class="dr-f">Сума продажу, $
+          <input id="dr-amount" type="number" min="0" step="100" value="${money(r.amount)}" oninput="drRecalc()">
+        </label>
+        <label class="dr-f">Дата угоди
+          <input id="dr-date" type="date" value="${r.deal_date || today}">
+        </label>
+
+        <label class="dr-f">Загальна комісія, $
+          <input id="dr-total" type="number" min="0" step="10" value="${money(r.commission_total)}" oninput="drRecalc()">
+        </label>
+        <label class="dr-f">Моя комісія, $
+          <input id="dr-manager" type="number" min="0" step="10" value="${money(r.commission_manager)}" oninput="drRecalc('manager')">
+        </label>
+        <label class="dr-f">Агентству, $
+          <input id="dr-agency" type="number" min="0" step="10" value="${money(r.commission_agency)}" oninput="drRecalc('agency')">
+        </label>
+
+        <label class="dr-check dr-wide">
+          <input id="dr-co" type="checkbox" ${r.co_broker ? 'checked' : ''} onchange="drToggleCo()">
+          Угода у співпраці з іншим агентом
+        </label>
+
+        <div id="dr-partner" class="dr-wide dr-partner" style="display:${r.co_broker ? 'grid' : 'none'};">
+          <label class="dr-f">Імʼя партнера
+            <input id="dr-pfirst" type="text" maxlength="100" value="${escHtml(r.partner_first || '')}">
+          </label>
+          <label class="dr-f">Прізвище
+            <input id="dr-plast" type="text" maxlength="100" value="${escHtml(r.partner_last || '')}">
+          </label>
+          <label class="dr-f">Агентство
+            <input id="dr-pagency" type="text" maxlength="150" value="${escHtml(r.partner_agency || '')}">
+          </label>
+        </div>
+      </div>
+
+      <div id="dr-hint" class="dr-hint"></div>
+
+      <div class="dr-actions">
+        ${r.id ? `<button class="dr-del" onclick="deleteDealReport(${r.id})">Видалити звіт</button>` : ''}
+        <button class="dr-cancel" onclick="closeDealReport()">Пізніше</button>
+        <button class="dr-save" onclick="saveDealReport()">${r.id ? 'Зберегти' : 'Надіслати звіт'}</button>
+      </div>
+    </div>`;
+  document.getElementById('dr-overlay').classList.add('open');
+  drRecalc();
+}
+
+function closeDealReport() {
+  document.getElementById('dr-overlay').classList.remove('open');
+  _drCtx = null;
+}
+
+function drToggleCo() {
+  const on = document.getElementById('dr-co').checked;
+  document.getElementById('dr-partner').style.display = on ? 'grid' : 'none';
+}
+
+// Третє поле добивається з двох інших: менеджер вводить загальну й свою —
+// агентству рахується саме. Так зводити суми вручну не треба, а помилитися
+// на долар просто нема де.
+function drRecalc(edited) {
+  const num = id => {
+    const v = parseFloat(document.getElementById(id).value);
+    return Number.isFinite(v) ? v : null;
+  };
+  const total = num('dr-total'), manager = num('dr-manager'), agency = num('dr-agency');
+
+  if (total !== null && manager !== null && edited === 'manager') {
+    document.getElementById('dr-agency').value = Math.round((total - manager) * 100) / 100;
+  } else if (total !== null && agency !== null && edited === 'agency') {
+    document.getElementById('dr-manager').value = Math.round((total - agency) * 100) / 100;
+  } else if (total !== null && manager !== null && agency === null) {
+    document.getElementById('dr-agency').value = Math.round((total - manager) * 100) / 100;
+  }
+
+  const t = num('dr-total'), m = num('dr-manager'), a = num('dr-agency'), amount = num('dr-amount');
+  const hint = document.getElementById('dr-hint');
+  if (!hint) return;
+
+  if (t !== null && m !== null && a !== null && Math.abs(m + a - t) > 0.01) {
+    hint.className = 'dr-hint dr-bad';
+    hint.textContent = `Не сходиться: ${m} + ${a} = ${Math.round((m + a) * 100) / 100}, а загальна ${t}`;
+  } else if (amount && t) {
+    hint.className = 'dr-hint';
+    hint.textContent = `Комісія — ${(t / amount * 100).toFixed(2)}% від суми продажу`;
+  } else {
+    hint.className = 'dr-hint';
+    hint.textContent = 'Агентству порахується саме, щойно введете загальну й свою комісію';
+  }
+}
+
+async function saveDealReport() {
+  if (!_drCtx) return;
+  const val = id => document.getElementById(id).value;
+  const res = await fetch('/api/deals', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      source: _drCtx.source, sourceId: _drCtx.sourceId,
+      objectTitle: val('dr-object'), amount: val('dr-amount'), dealDate: val('dr-date'),
+      commissionTotal: val('dr-total'), commissionManager: val('dr-manager'),
+      commissionAgency: val('dr-agency'),
+      coBroker: document.getElementById('dr-co').checked,
+      partnerFirst: val('dr-pfirst'), partnerLast: val('dr-plast'), partnerAgency: val('dr-pagency'),
+    }),
+  });
+  const data = await res.json().catch(() => null);
+  if (!res.ok) {
+    const hint = document.getElementById('dr-hint');
+    hint.className = 'dr-hint dr-bad';
+    hint.textContent = (data && data.error) || 'Не вдалося зберегти';
+    return;
+  }
+  closeDealReport();
+  showToast('✅ Звіт прийнято');
+  if (document.querySelector('.pl-wrap')) renderPlannerView();
+}
+
+async function deleteDealReport(id) {
+  const res = await fetch(`/api/deals/${id}`, { method: 'DELETE' });
+  if (!res.ok) return showToast('❌ Не вдалося видалити');
+  closeDealReport();
+  showToast('Звіт видалено — угода знову чекає звіту');
+  if (document.querySelector('.pl-wrap')) renderPlannerView();
+}
+
 // Головна ціль місяця окремим рядком, над усім іншим. Угоди — те, заради чого
 // існує решта плану, але в загальному списку вони один пункт із пʼяти і
 // губляться між постами. Тут вони названі першими, а поруч — скільки клієнтів
 // для цього треба: саме цей звʼязок і є план агенції.
 function plGoalStripHtml(d) {
   const deals = d.month.deals, clients = d.month.clients;
+  const money = d.month.money;
+  const pending = deals.pendingList || [];
 
   // Угоди рахуються штуками, і їх мало — тому кружечками, а не смужкою:
   // «одна з двох» читається з одного погляду, відсоток — ні.
@@ -6525,10 +6751,24 @@ function plGoalStripHtml(d) {
       </div>
 
       <div class="pl-goal-note">
-        Обидві цифри рахуються з воронки — вписувати їх руками не треба.
-        ${deals.left ? `Щоб закрити місяць, лишилось ${deals.left} ${plDealWord(deals.left)}.` : 'Ціль по угодах закрита 🎉'}
+        ${money ? `Продано на <b>${plMoney(money.volume)}</b> · ваша комісія <b>${plMoney(money.earned)}</b>` : ''}
+        ${deals.left ? `<br>Щоб закрити місяць, лишилось ${deals.left} ${plDealWord(deals.left)}.` : '<br>Ціль по угодах закрита 🎉'}
       </div>
+
+      ${pending.length ? `
+        <div class="pl-pending dr-wide">
+          <span>⚠ Чекає звіту: ${pending.length}</span>
+          ${pending.map(p => `<button onclick="openDealReport('${p.source}', '${escHtml(p.sourceId)}', '${escHtml(p.title).replace(/'/g, '&#39;')}')">
+            ${escHtml(p.title)} <i>заповнити</i></button>`).join('')}
+        </div>` : ''}
     </div>`;
+}
+
+// Суми в доларах без копійок: у звітах це тисячі, і дробова частина лише
+// заважає читати.
+function plMoney(v) {
+  const n = Math.round(Number(v) || 0);
+  return '$' + n.toLocaleString('uk-UA').replace(/ /g, ' ');
 }
 
 function plDealWord(n) {
@@ -7024,7 +7264,10 @@ function plTeamHeroHtml(d) {
         ${tile('Відстають', behind.length,
           behind.length ? behind.map(m => escHtml(m.name.split(' ')[0])).join(', ') : 'усі в графіку',
           behind.length ? 'pl-tile-bad' : 'pl-tile-ok')}
-        ${tile('Угоди', `${sum(m => m.deals.done)}<span>/ ${sum(m => m.deals.quota)}</span>`, 'за місяць, з воронки')}
+        ${tile('Угоди', `${sum(m => m.deals.done)}<span>/ ${sum(m => m.deals.quota)}</span>`,
+          sum(m => m.deals.pending) ? `${sum(m => m.deals.pending)} чекає звіту` : 'усі зі звітами',
+          sum(m => m.deals.pending) ? 'pl-tile-bad' : '')}
+        ${tile('Комісія агенції', plMoney(sum(m => m.money.agency)), `обсяг продажу ${plMoney(sum(m => m.money.volume))}`)}
         ${tile('Клієнти', `${sum(m => m.clients.done)}<span>/ ${sum(m => m.clients.quota)}</span>`, 'нові ліди з CRM')}
         ${tile('Прострочено', overdue, overdue ? 'задач тягнуться з минулих днів' : 'боргів немає',
           overdue ? 'pl-tile-bad' : 'pl-tile-ok')}
@@ -7067,7 +7310,8 @@ function plPersonCardHtml(m, i, d) {
       <div class="pl-person-rows">
         <div><span>Тиждень</span><b>${m.week.done} / ${m.week.total}</b></div>
         <div><span>Клієнти</span><b>${m.clients.done} / ${m.clients.quota}</b></div>
-        <div><span>Угоди</span><b>${m.deals.done} / ${m.deals.quota}</b></div>
+        <div><span>Угоди</span><b>${m.deals.done} / ${m.deals.quota}${m.deals.pending ? ` <i class="pl-late">+${m.deals.pending} без звіту</i>` : ''}</b></div>
+        <div><span>Агенції</span><b>${plMoney(m.money.agency)}</b></div>
         <div><span>Прострочено</span><b class="${m.week.overdue ? 'pl-late' : ''}">${m.week.overdue || '—'}</b></div>
       </div>
     </div>`;

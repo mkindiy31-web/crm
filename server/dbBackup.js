@@ -15,7 +15,7 @@ const TABLES = [
   'site_leads', 'site_queue', 'integration_events',
   'automations', 'automation_runs', 'automation_sent',
   'login_attempts',
-  'plan_settings', 'plan_actions', 'content_ideas', 'plan_tasks',
+  'plan_settings', 'plan_actions', 'content_ideas', 'plan_tasks', 'deal_reports',
 ];
 
 // Сесії свідомо не бекапляться: відновлення бази не має повертати чужі входи,

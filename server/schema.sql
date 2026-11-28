@@ -322,6 +322,51 @@ BEGIN
   END IF;
 END $$;
 
+-- ── Звіт після угоди ──
+--
+-- Угоду в плані зараховує саме цей звіт, а не стадія у воронці. Причина:
+-- менеджер може вести обидві сторони однієї квартири — власника у своїй
+-- воронці й покупця у своїй, — і тоді одна реальна угода дала б два
+-- потрапляння у фінальну стадію. Звіт один на угоду, тож рахунок чесний.
+--
+-- Валюта одна, долар: вибір валюти додав би поле у форму й питання «а за
+-- яким курсом зводити» в кожен підсумок.
+CREATE TABLE IF NOT EXISTS deal_reports (
+  id SERIAL PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+
+  -- Звідки прийшла угода: з воронки покупців чи з воронки власників. Разом із
+  -- source_id дає звʼязок із карткою, щоб звіт не загубився від неї окремо.
+  source TEXT NOT NULL CHECK (source IN ('client', 'owner')),
+  source_id TEXT NOT NULL,
+
+  object_title TEXT NOT NULL,
+  amount NUMERIC(14, 2) NOT NULL CHECK (amount >= 0),
+  deal_date DATE NOT NULL,
+
+  -- Співпраця. Партнер зазвичай із чужого агентства, тому вільний текст, а не
+  -- посилання на користувача.
+  co_broker BOOLEAN NOT NULL DEFAULT false,
+  partner_first TEXT,
+  partner_last TEXT,
+  partner_agency TEXT,
+
+  commission_total NUMERIC(14, 2) NOT NULL CHECK (commission_total >= 0),
+  commission_manager NUMERIC(14, 2) NOT NULL CHECK (commission_manager >= 0),
+  commission_agency NUMERIC(14, 2) NOT NULL CHECK (commission_agency >= 0),
+
+  -- Друга сторона тієї самої квартири. Такий звіт зберігає свої цифри, але в
+  -- кількість угод не йде — інакше одна угода порахувалася б двічі.
+  same_deal_as INTEGER REFERENCES deal_reports(id) ON DELETE SET NULL,
+
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+-- Одна картка — один звіт. Друга спроба заповнити ту саму угоду має
+-- відкривати наявний звіт, а не створювати ще один.
+CREATE UNIQUE INDEX IF NOT EXISTS idx_deal_reports_source ON deal_reports(source, source_id, user_id);
+CREATE INDEX IF NOT EXISTS idx_deal_reports_user_date ON deal_reports(user_id, deal_date);
+
 -- ── Банк ідей ──
 --
 -- Спільний на всю агенцію: власник (або скрипт, що розбирає аналітику) кидає
