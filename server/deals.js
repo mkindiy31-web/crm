@@ -62,7 +62,11 @@ async function pendingDeals(pool, userIds) {
      ) src
      LEFT JOIN deal_reports r
        ON r.user_id = src.user_id AND r.source = src.source AND r.source_id = src.source_id
-     WHERE src.user_id = ANY($1::int[]) AND r.id IS NULL
+     -- Угоди, закриті до запуску звітності, звіту не вимагають: вимагати його
+     -- заднім числом означало б завалити менеджерів боргом за минулі місяці.
+     LEFT JOIN deal_report_skip s
+       ON s.user_id = src.user_id AND s.source = src.source AND s.source_id = src.source_id
+     WHERE src.user_id = ANY($1::int[]) AND r.id IS NULL AND s.source_id IS NULL
      ORDER BY src.title`,
     [userIds, String(DEAL_STAGE_ID), String(OWNER_SOLD_STAGE)]
   );

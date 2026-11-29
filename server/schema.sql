@@ -367,6 +367,36 @@ CREATE TABLE IF NOT EXISTS deal_reports (
 CREATE UNIQUE INDEX IF NOT EXISTS idx_deal_reports_source ON deal_reports(source, source_id, user_id);
 CREATE INDEX IF NOT EXISTS idx_deal_reports_user_date ON deal_reports(user_id, deal_date);
 
+-- Угоди, закриті до запуску звітності. Вимагати звіт заднім числом по всьому,
+-- що колись потрапило у фінальну стадію, означало б завалити менеджерів
+-- боргом за минулі місяці — а частину тих угод уже й не згадають.
+--
+-- Знімок, а не дата: у воронці власників подій немає взагалі, тож коли саме
+-- обʼєкт продали, система не знає. Зате вона точно знає, що стоїть у
+-- фінальній стадії на момент запуску — це й запамʼятовуємо.
+--
+-- DO-блок виконується рівно один раз, при появі таблиці. Угода, закрита вже
+-- після цього, сюди не потрапить і звіту вимагатиме.
+CREATE TABLE IF NOT EXISTS deal_report_skip (
+  source TEXT NOT NULL,
+  source_id TEXT NOT NULL,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  added_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (source, source_id, user_id)
+);
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM deal_report_skip) THEN
+    INSERT INTO deal_report_skip (source, source_id, user_id)
+    SELECT 'client', c.id, c.manager_id FROM clients c
+    WHERE c.archived_at IS NULL AND c.data->>'stage' = '6'
+    UNION ALL
+    SELECT 'owner', o.id, o.manager_id FROM owners o
+    WHERE o.data->>'stage' = '5'
+    ON CONFLICT DO NOTHING;
+  END IF;
+END $$;
+
 -- ── Банк ідей ──
 --
 -- Спільний на всю агенцію: власник (або скрипт, що розбирає аналітику) кидає
