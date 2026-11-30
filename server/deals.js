@@ -79,6 +79,27 @@ async function pendingDeals(pool, userIds) {
   return id => byUser.get(id) || [];
 }
 
+// Чи стоїть картка звіту досі у фінальній стадії. Менеджер міг оформити звіт, а
+// потім перетягнути клієнта назад — угода зірвалася, а гроші в плані лишились.
+// Автоматично звіт не стирається: сума могла бути справжньою, а стадію змінили
+// помилково, і тихо зникла комісія гірша за видну розбіжність. Тому це
+// позначка для власника в списку закритих угод, а не дія.
+const STALE_SQL = `
+  NOT EXISTS (
+    SELECT 1 FROM clients c
+    WHERE r.source = 'client' AND c.id = r.source_id AND c.manager_id = r.user_id
+      AND c.archived_at IS NULL AND c.data->>'stage' = $DEAL
+    UNION ALL
+    SELECT 1 FROM owners o
+    WHERE r.source = 'owner' AND o.id = r.source_id AND o.manager_id = r.user_id
+      AND o.data->>'stage' = $SOLD
+  )`;
+
+// Той самий вираз із підставленими номерами параметрів: номер залежить від
+// запиту, у який його вставляють, тож підставляє його виклик.
+const staleSql = (dealParam, soldParam) =>
+  STALE_SQL.replace('$DEAL', `$${dealParam}`).replace('$SOLD', `$${soldParam}`);
+
 // ───────────────────────────── перевірка форми ─────────────────────────────
 
 const num = v => {
@@ -142,4 +163,6 @@ function toRow(body) {
   };
 }
 
-module.exports = { OWNER_SOLD_STAGE, monthlyDeals, pendingDeals, validate, toRow };
+module.exports = {
+  OWNER_SOLD_STAGE, DEAL_STAGE_ID, monthlyDeals, pendingDeals, staleSql, validate, toRow,
+};

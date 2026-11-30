@@ -78,12 +78,17 @@ router.post('/', async (req, res) => {
   res.status(201).json(rows[0]);
 });
 
-// Видалити свій звіт. Угода повертається в борг — картка далі стоїть у
-// фінальній стадії, тож вимога заповнити зʼявиться знову.
+// Видалити звіт. Своїй — завжди, чужий — лише власнику: саме він зводить
+// гроші агенції й мусить мати чим прибрати зайве.
+//
+// Угода повертається в борг, якщо картка далі стоїть у фінальній стадії: тоді
+// вимога заповнити звіт зʼявиться знову. Якщо менеджер уже перетягнув клієнта
+// назад, не буде ні звіту, ні вимоги — угоди просто не було.
 router.delete('/:id', async (req, res) => {
+  const admin = req.user.role === 'admin';
   const { rowCount } = await pool.query(
-    `DELETE FROM deal_reports WHERE id = $1 AND user_id = $2`,
-    [req.params.id, req.user.id]
+    `DELETE FROM deal_reports WHERE id = $1 ${admin ? '' : 'AND user_id = $2'}`,
+    admin ? [req.params.id] : [req.params.id, req.user.id]
   );
   if (!rowCount) return res.status(404).json({ error: 'Звіт не знайдено' });
   res.status(204).end();
@@ -96,20 +101,61 @@ function requireAdmin(req, res, next) {
   next();
 }
 
-// Усі звіти за місяць із іменами менеджерів — для сторінки «План команди».
+// Усі звіти за місяць із іменами менеджерів — список закритих угод на сторінці
+// «План команди». Разом із кожним звітом іде `stale`: чи стоїть його картка
+// досі в «Угоді». Без цієї позначки звіт по зірваній угоді нічим не
+// відрізнявся б від справжнього, а саме його і треба знайти, щоб прибрати.
 router.get('/all', requireAdmin, async (req, res) => {
   const month = /^\d{4}-\d{2}$/.test(req.query.month || '')
     ? req.query.month
     : new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Kyiv' }).slice(0, 7);
 
   const { rows } = await pool.query(
-    `SELECT ${cols('r')}, u.display_name AS manager
+    `SELECT ${cols('r')}, u.display_name AS manager,
+            ${deals.staleSql(2, 3)} AS stale
      FROM deal_reports r JOIN users u ON u.id = r.user_id
      WHERE to_char(r.deal_date, 'YYYY-MM') = $1
      ORDER BY r.deal_date DESC, r.id DESC`,
-    [month]
+    [month, String(deals.DEAL_STAGE_ID), String(deals.OWNER_SOLD_STAGE)]
   );
-  res.json({ month, reports: rows });
+
+  // Підсумки місяця рахує сервер, а не верстка: ті самі суми показує шапка
+  // «Плану команди», і два місця складання дали б дві різні відповіді.
+  const totals = rows.reduce((s, r) => ({
+    deals: s.deals + (r.same_deal_as === null ? 1 : 0),
+    volume: s.volume + (r.same_deal_as === null ? r.amount : 0),
+    commission: s.commission + (r.same_deal_as === null ? r.commission_total : 0),
+    manager: s.manager + r.commission_manager,
+    agency: s.agency + r.commission_agency,
+    stale: s.stale + (r.stale ? 1 : 0),
+  }), { deals: 0, volume: 0, commission: 0, manager: 0, agency: 0, stale: 0 });
+
+  res.json({ month, reports: rows, totals });
+});
+
+// Правка звіту власником. Іде по id, а не по картці, бо власник редагує чужий
+// звіт: upsert по (source, source_id, user_id) із його сесії створив би
+// другий звіт на його ім'я, і одна угода порахувалася б двічі.
+router.put('/:id', requireAdmin, async (req, res) => {
+  const problem = deals.validate(req.body || {});
+  if (problem) return res.status(400).json({ error: problem });
+
+  const r = deals.toRow(req.body || {});
+  const { rows } = await pool.query(
+    `UPDATE deal_reports SET
+       object_title = $1, amount = $2, deal_date = $3::date, co_broker = $4,
+       partner_first = $5, partner_last = $6, partner_agency = $7,
+       commission_total = $8, commission_manager = $9, commission_agency = $10,
+       updated_at = now()
+     WHERE id = $11
+     RETURNING ${cols()}`,
+    [r.objectTitle, r.amount, r.dealDate, r.coBroker,
+     r.partnerFirst, r.partnerLast, r.partnerAgency,
+     r.commissionTotal, r.commissionManager, r.commissionAgency,
+     parseInt(req.params.id, 10)]
+  );
+  if (!rows.length) return res.status(404).json({ error: 'Звіт не знайдено' });
+  res.json(rows[0]);
 });
 
 module.exports = router;

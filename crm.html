@@ -1055,6 +1055,63 @@
   .pl-person-rows b.pl-late { color: #c05050; }
   .pl-section b { color: #c05050; }
 
+  /* ── шкала заробітку ── */
+  .pl-money { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); }
+  .pl-goal > .pl-money-wide { grid-column: 1 / -1; }
+  .pl-money-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px;
+                   font-size: 11px; color: var(--text-m); }
+  .pl-money-head b { font-size: 16px; font-weight: 800; color: var(--accent-b);
+                     font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .pl-money-head b i { font-style: normal; font-size: 11px; font-weight: 400;
+                       color: var(--text-m); margin-left: 4px; }
+  .pl-money-sub { font-size: 10px; color: var(--text-m); margin-top: 6px; }
+  .pl-person-money { margin-top: 10px; }
+  .pl-person-money .pl-bar { height: 5px; margin-top: 0; }
+
+  /* ── закриті угоди ── */
+  .pl-deals-head { display: flex; justify-content: space-between; align-items: center; gap: 12px;
+                   flex-wrap: wrap; background: var(--card-bg); border: 1px solid var(--border);
+                   border-radius: 8px; padding: 10px 14px; margin-bottom: 10px; }
+  .pl-deals-nav { display: flex; align-items: center; gap: 8px; font-size: 12px; }
+  .pl-deals-nav b { color: var(--text); font-weight: 700; min-width: 110px; text-align: center; }
+  .pl-deals-nav button { background: var(--bg2); border: 1px solid var(--border-s); border-radius: 6px;
+                         color: var(--text-s); font-size: 13px; padding: 3px 10px; cursor: pointer; }
+  .pl-deals-nav button:hover { color: var(--text); border-color: var(--accent); }
+  .pl-deals-sum { display: flex; gap: 16px; flex-wrap: wrap; }
+  .pl-deals-sum > div { display: flex; flex-direction: column; gap: 2px; }
+  .pl-deals-sum span { font-size: 9px; letter-spacing: .08em; text-transform: uppercase;
+                       color: var(--text-m); font-weight: 700; }
+  .pl-deals-sum b { font-size: 14px; color: var(--text); font-variant-numeric: tabular-nums; }
+  .pl-deals-note { font-size: 11px; color: #c05050; line-height: 1.5; margin-bottom: 10px;
+                   max-width: 640px; }
+
+  .pl-deals { display: grid; gap: 8px; }
+  .pl-deal { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 14px;
+             align-items: center; background: var(--card-bg); border: 1px solid var(--border);
+             border-radius: 8px; padding: 11px 14px; }
+  .pl-deal-stale { border-color: rgba(192,80,80,.4); background: rgba(192,80,80,.06); }
+  .pl-deal-obj { font-size: 13px; font-weight: 700; color: var(--text); }
+  .pl-deal-obj em { font-style: normal; font-size: 10px; font-weight: 400; color: var(--text-m);
+                    margin-left: 5px; }
+  .pl-deal-meta { font-size: 10px; color: var(--text-m); margin-top: 4px; line-height: 1.5; }
+  .pl-deal-warn { font-size: 10px; color: #c05050; font-weight: 700; margin-top: 5px; }
+  .pl-deal-nums { display: flex; gap: 14px; flex-wrap: wrap; }
+  .pl-deal-nums > div { display: flex; flex-direction: column; gap: 2px; min-width: 62px; }
+  .pl-deal-nums span { font-size: 9px; letter-spacing: .06em; text-transform: uppercase;
+                       color: var(--text-m); font-weight: 700; }
+  .pl-deal-nums b { font-size: 12px; color: var(--text); font-variant-numeric: tabular-nums; }
+  .pl-deal-act { display: flex; gap: 6px; }
+  .pl-deal-act button { background: var(--bg2); border: 1px solid var(--border-s); border-radius: 6px;
+                        color: var(--text-s); font-size: 12px; padding: 6px 10px; cursor: pointer; }
+  .pl-deal-act button:hover { color: var(--text); border-color: var(--accent); }
+  .pl-deal-del:hover { color: #c05050 !important; border-color: rgba(192,80,80,.5) !important; }
+
+  @media (max-width: 860px) {
+    .pl-deal { grid-template-columns: minmax(0, 1fr) auto; }
+    .pl-deal-nums { grid-column: 1 / -1; gap: 10px; }
+    .pl-deals-sum { gap: 12px; }
+  }
+
   .pl-table { width: 100%; border-collapse: collapse; font-size: 12px; }
   .pl-table th { text-align: left; font-size: 10px; text-transform: uppercase; letter-spacing: .08em;
                  color: var(--text-m); font-weight: 700; padding: 8px 10px; border-bottom: 1px solid var(--border); }
@@ -6728,8 +6785,25 @@ let _drCtx = null;
 
 async function openDealReport(source, sourceId, title) {
   const existing = await (await fetch(`/api/deals/by-source/${source}/${encodeURIComponent(sourceId)}`)).json();
-  _drCtx = { source, sourceId };
-  const r = existing || {};
+  drOpen(existing || {}, { source, sourceId }, title,
+    source === 'owner' ? 'з боку власника' : 'з боку покупця');
+}
+
+// Той самий звіт очима власника — зі списку закритих угод. Правка йде по id, а
+// не по картці: звіт чужий, і збереження «як своє» створило б другий звіт на
+// ім'я власника, тобто другу угоду з однієї.
+function openDealReportById(id) {
+  const r = (_plDeals || []).find(x => x.id === id);
+  if (!r) return showToast('❌ Звіт не знайдено');
+  drOpen(r, { id: r.id }, r.object_title,
+    `${escHtml(r.manager)}${r.stale ? ' · <b style="color:#c05050">картка вже не в «Угоді»</b>' : ''}`);
+}
+
+// `ctx` каже, куди піде збереження: { source, sourceId } — свій звіт по картці,
+// { id } — правка готового звіту власником. `sub` приходить уже безпечним
+// для верстки, бо в режимі власника несе розмітку.
+function drOpen(r, ctx, title, sub) {
+  _drCtx = ctx;
   const today = isoToday();
 
   const money = (v) => (v === undefined || v === null ? '' : v);
@@ -6738,7 +6812,7 @@ async function openDealReport(source, sourceId, title) {
       <div class="dr-head">
         <div>
           <div class="dr-title">${r.id ? 'Звіт по угоді' : 'Угода закрита — заповніть звіт'}</div>
-          <div class="dr-sub">${escHtml(title || 'Обʼєкт')} · ${source === 'owner' ? 'з боку власника' : 'з боку покупця'}</div>
+          <div class="dr-sub">${escHtml(title || 'Обʼєкт')} · ${sub}</div>
         </div>
         <button class="dr-x" onclick="closeDealReport()">✕</button>
       </div>
@@ -6841,8 +6915,9 @@ function drRecalc(edited) {
 async function saveDealReport() {
   if (!_drCtx) return;
   const val = id => document.getElementById(id).value;
-  const res = await fetch('/api/deals', {
-    method: 'POST',
+  const own = !_drCtx.id;
+  const res = await fetch(own ? '/api/deals' : `/api/deals/${_drCtx.id}`, {
+    method: own ? 'POST' : 'PUT',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       source: _drCtx.source, sourceId: _drCtx.sourceId,
@@ -6862,15 +6937,22 @@ async function saveDealReport() {
   }
   closeDealReport();
   showToast('✅ Звіт прийнято');
-  if (document.querySelector('.pl-wrap')) renderPlannerView();
+  plRefreshAfterDeal();
 }
 
 async function deleteDealReport(id) {
   const res = await fetch(`/api/deals/${id}`, { method: 'DELETE' });
   if (!res.ok) return showToast('❌ Не вдалося видалити');
   closeDealReport();
-  showToast('Звіт видалено — угода знову чекає звіту');
-  if (document.querySelector('.pl-wrap')) renderPlannerView();
+  showToast('Звіт видалено — гроші й угода зняті з місяця');
+  plRefreshAfterDeal();
+}
+
+// Звіт змінює і гроші, і відсоток плану, тож сторінку перемальовуємо цілком, а
+// не правимо один рядок: інакше в списку стояла б нова сума, а в шапці стара.
+function plRefreshAfterDeal() {
+  if (document.getElementById('pl-deals-box')) return renderPlannerTeamView();
+  if (document.querySelector('.pl-wrap')) return renderPlannerView();
 }
 
 // Головна ціль місяця окремим рядком, над усім іншим. Угоди — те, заради чого
@@ -6912,12 +6994,49 @@ function plGoalStripHtml(d) {
         ${deals.left ? `<br>Щоб закрити місяць, лишилось ${deals.left} ${plDealWord(deals.left)}.` : '<br>Ціль по угодах закрита 🎉'}
       </div>
 
+      ${plMoneyBarHtml({
+        label: 'Ваш заробіток за місяць',
+        money, cls: 'pl-money-wide',
+        sub: `обсяг продажу ${plMoney(money.volume)} · загальна комісія ${plMoney(money.commission)}`,
+      })}
+
       ${pending.length ? `
         <div class="pl-pending dr-wide">
           <span>⚠ Чекає звіту: ${pending.length}</span>
           ${pending.map(p => `<button onclick="openDealReport('${p.source}', '${escHtml(p.sourceId)}', '${escHtml(p.title).replace(/'/g, '&#39;')}')">
             ${escHtml(p.title)} <i>заповнити</i></button>`).join('')}
         </div>` : ''}
+    </div>`;
+}
+
+// Шкала заробітку — окрема від сотні відсотків плану. Гроші не є нормою: одна
+// дорога угода не означає виконаний місяць, тому в загальний відсоток вони не
+// входять, а живуть своєю смужкою.
+//
+// Без поставленої цілі смужки немає: при нульовому знаменнику вона показувала б
+// або нуль, або сотню, і обидва числа були б неправдою. Тоді просто сума.
+function plMoneyBarHtml({ label, money, sub, cls }) {
+  const m = money || {};
+  const earned = m.earned || 0;
+  const goal = m.goal || 0;
+  const tail = sub ? ` · ${sub}` : '';
+
+  if (!goal) {
+    return `
+      <div class="pl-money ${cls || ''}">
+        <div class="pl-money-head"><span>${label}</span><b>${plMoney(earned)}</b></div>
+        <div class="pl-money-sub">ціль не поставлена${tail}</div>
+      </div>`;
+  }
+
+  return `
+    <div class="pl-money ${cls || ''}">
+      <div class="pl-money-head"><span>${label}</span>
+        <b>${plMoney(earned)}<i>/ ${plMoney(goal)}</i></b></div>
+      <div class="pl-bar ${plBarClass(m.pct)}"><i style="width:0%" data-w="${m.pct}"></i></div>
+      <div class="pl-money-sub">${m.pct}%${earned >= goal
+        ? ' · ціль закрита 🎉'
+        : ` · лишилось ${plMoney(m.left)}`}${tail}</div>
     </div>`;
 }
 
@@ -7379,12 +7498,20 @@ function plTeamHeroHtml(d) {
   const ahead = teamPct >= d.expectedPct;
   const paceAngle = (d.expectedPct / 100) * 360;
 
-  const tile = (label, value, sub, cls) => `
+  // `extra` — місце під шкалу: у плитки з грошима під підписом іде смужка
+  // прогресу до цілі, у решти там нічого.
+  const tile = (label, value, sub, cls, extra) => `
     <div class="pl-tile ${cls || ''}">
       <div class="pl-tile-label">${label}</div>
       <div class="pl-tile-value">${value}</div>
       <div class="pl-tile-sub">${sub}</div>
+      ${extra || ''}
     </div>`;
+
+  // Гроші агенції рахує сервер, тією самою сумою звітів, що лежить на картках
+  // менеджерів. Старі відповіді сервера поля не мають — тоді шкали просто не
+  // буде, замість поламаної сторінки.
+  const ag = d.agency || { earned: 0, volume: 0, goal: 0, pct: 0, left: 0 };
 
   return `
     <div class="pl-hero">
@@ -7424,7 +7551,15 @@ function plTeamHeroHtml(d) {
         ${tile('Угоди', `${sum(m => m.deals.done)}<span>/ ${sum(m => m.deals.quota)}</span>`,
           sum(m => m.deals.pending) ? `${sum(m => m.deals.pending)} чекає звіту` : 'усі зі звітами',
           sum(m => m.deals.pending) ? 'pl-tile-bad' : '')}
-        ${tile('Комісія агенції', plMoney(sum(m => m.money.agency)), `обсяг продажу ${plMoney(sum(m => m.money.volume))}`)}
+        ${tile('Комісія агенції', plMoney(ag.earned),
+          ag.goal
+            ? `ціль ${plMoney(ag.goal)}${ag.earned >= ag.goal ? ' · закрита 🎉' : ` · лишилось ${plMoney(ag.left)}`}`
+            : `обсяг продажу ${plMoney(ag.volume)} · ціль не поставлена`,
+          ag.goal && ag.earned >= ag.goal ? 'pl-tile-ok' : '',
+          ag.goal
+            ? `<div class="pl-bar ${plBarClass(ag.pct)}" style="margin-top:8px;">
+                 <i style="width:0%" data-w="${ag.pct}"></i></div>`
+            : '')}
         ${tile('Клієнти', `${sum(m => m.clients.done)}<span>/ ${sum(m => m.clients.quota)}</span>`, 'нові ліди з CRM')}
         ${tile('Прострочено', overdue, overdue ? 'задач тягнуться з минулих днів' : 'боргів немає',
           overdue ? 'pl-tile-bad' : 'pl-tile-ok')}
@@ -7468,9 +7603,17 @@ function plPersonCardHtml(m, i, d) {
         <div><span>Тиждень</span><b>${m.week.done} / ${m.week.total}</b></div>
         <div><span>Клієнти</span><b>${m.clients.done} / ${m.clients.quota}</b></div>
         <div><span>Угоди</span><b>${m.deals.done} / ${m.deals.quota}${m.deals.pending ? ` <i class="pl-late">+${m.deals.pending} без звіту</i>` : ''}</b></div>
+        <div><span>Заробіток</span><b>${plMoney(m.money.earned)}${m.money.goal ? ` <span>/ ${plMoney(m.money.goal)}</span>` : ''}</b></div>
         <div><span>Агенції</span><b>${plMoney(m.money.agency)}</b></div>
         <div><span>Прострочено</span><b class="${m.week.overdue ? 'pl-late' : ''}">${m.week.overdue || '—'}</b></div>
       </div>
+
+      ${m.money.goal ? `
+        <div class="pl-person-money">
+          <div class="pl-bar ${plBarClass(m.money.pct)}"><i style="width:0%" data-w="${m.money.pct}"></i></div>
+          <div class="pl-money-sub">${m.money.pct}% цілі заробітку${m.money.earned >= m.money.goal
+            ? ' · закрита 🎉' : ` · лишилось ${plMoney(m.money.left)}`}</div>
+        </div>` : ''}
     </div>`;
 }
 
@@ -7541,6 +7684,8 @@ async function renderPlannerTeamView() {
             ${escHtml(p.display_name)} <i>+</i></button>`).join('')}
         </div>` : ''}
 
+      <div id="pl-deals-box"></div>
+
       <div class="pl-section">Ціль агенції</div>
       <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;margin-bottom:8px;">
         <label style="font-size:11px;color:var(--text-s);">Угод на місяць<br>
@@ -7549,6 +7694,12 @@ async function renderPlannerTeamView() {
         <label style="font-size:11px;color:var(--text-s);">Клієнтів на місяць<br>
           <input id="pl-goal-clients" type="number" min="1" value="${tpl.settings.clients_per_month}"
                  style="width:110px;margin-top:4px;padding:8px 10px;background:var(--card-bg);border:1px solid var(--border-s);color:var(--text);font-size:13px;"></label>
+        <label style="font-size:11px;color:var(--text-s);" title="Нуль або порожнє поле — шкали заробітку не буде">Комісія агенції, $<br>
+          <input id="pl-goal-agency" type="number" min="0" step="100" value="${tpl.settings.agency_goal_month || ''}" placeholder="без цілі"
+                 style="width:130px;margin-top:4px;padding:8px 10px;background:var(--card-bg);border:1px solid var(--border-s);color:var(--text);font-size:13px;"></label>
+        <label style="font-size:11px;color:var(--text-s);" title="Однакова для кожного менеджера">Заробіток менеджера, $<br>
+          <input id="pl-goal-manager" type="number" min="0" step="100" value="${tpl.settings.manager_goal_month || ''}" placeholder="без цілі"
+                 style="width:150px;margin-top:4px;padding:8px 10px;background:var(--card-bg);border:1px solid var(--border-s);color:var(--text);font-size:13px;"></label>
         <div style="font-size:11px;color:var(--text-s);">Робочі дні<br>
           <div id="pl-workdays" style="display:flex;gap:4px;margin-top:4px;">
             ${['Пн','Вт','Ср','Чт','Пт','Сб','Нд'].map((n, i) => `
@@ -7580,6 +7731,119 @@ async function renderPlannerTeamView() {
     </div>`;
 
   plAnimate(wrap);
+  // Список угод довантажується окремо: у нього свій місяць, і перемикання
+  // місяця не повинно перемальовувати зведення.
+  plLoadDeals();
+}
+
+// ─────────────────── закриті угоди (власник) ───────────────────
+//
+// Список стоїть на сторінці власника окремим блоком і має свій місяць: звіт
+// часто правлять уже наступного місяця, а тягати заради цього все зведення в
+// минуле ні до чого.
+//
+// Звіти з останнього завантаження лежать тут, бо форма правки відкривається з
+// них, а не другим запитом: дані на екрані й дані у формі мають бути одні.
+let _plDeals = null;
+let _plDealsMonth = null;
+
+async function plLoadDeals(month) {
+  const box = document.getElementById('pl-deals-box');
+  if (!box) return;
+  _plDealsMonth = month || _plDealsMonth
+    || (_plTeam && _plTeam.calendar ? _plTeam.calendar.month_key : isoToday().slice(0, 7));
+
+  const res = await fetch(`/api/deals/all?month=${_plDealsMonth}`);
+  if (!res.ok) {
+    box.innerHTML = `<div class="pl-section">Закриті угоди</div>
+      <div style="color:#c05050;font-size:12px;">Не вдалося завантажити список</div>`;
+    return;
+  }
+  const d = await res.json();
+  _plDeals = d.reports;
+  box.innerHTML = plDealsHtml(d);
+  plAnimate(box);
+}
+
+function plDealsShift(delta) {
+  const [y, m] = String(_plDealsMonth).split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1 + delta, 1));
+  plLoadDeals(`${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, '0')}`);
+}
+
+function plDay(iso) {
+  const p = String(iso || '').split('-');
+  return p.length === 3 ? `${p[2]}.${p[1]}` : String(iso || '');
+}
+
+function plDealsHtml(d) {
+  const t = d.totals;
+  const month = `${plMonthName(d.month)} ${d.month.slice(0, 4)}`;
+
+  const rows = d.reports.map(r => `
+    <div class="pl-deal${r.stale ? ' pl-deal-stale' : ''}">
+      <div class="pl-deal-main">
+        <div class="pl-deal-obj">${escHtml(r.object_title)}${
+          r.same_deal_as ? ' <em>друга сторона тієї ж угоди</em>' : ''}</div>
+        <div class="pl-deal-meta">${plDay(r.deal_date)} · ${escHtml(r.manager)} · ${
+          r.source === 'owner' ? 'з боку власника' : 'з боку покупця'}${
+          r.co_broker ? ` · співпраця: ${escHtml([r.partner_first, r.partner_last].filter(Boolean).join(' ') || '—')}${
+            r.partner_agency ? `, ${escHtml(r.partner_agency)}` : ''}` : ''}</div>
+        ${r.stale ? `<div class="pl-deal-warn">⚠ картка вже не в «Угоді» — або угода зірвалась, або стадію змінили</div>` : ''}
+      </div>
+
+      <div class="pl-deal-nums">
+        <div><span>продаж</span><b>${plMoney(r.amount)}</b></div>
+        <div><span>комісія</span><b>${plMoney(r.commission_total)}</b></div>
+        <div><span>менеджеру</span><b>${plMoney(r.commission_manager)}</b></div>
+        <div><span>агенції</span><b>${plMoney(r.commission_agency)}</b></div>
+      </div>
+
+      <div class="pl-deal-act">
+        <button onclick="openDealReportById(${r.id})" title="Редагувати звіт">✎</button>
+        <button class="pl-deal-del" onclick="plDeleteDeal(${r.id})" title="Видалити звіт">✕</button>
+      </div>
+    </div>`).join('');
+
+  return `
+    <div class="pl-section">Закриті угоди · ${month}</div>
+    <div class="pl-deals-head">
+      <div class="pl-deals-nav">
+        <button onclick="plDealsShift(-1)" title="Попередній місяць">←</button>
+        <b>${month}</b>
+        <button onclick="plDealsShift(1)" title="Наступний місяць">→</button>
+      </div>
+      <div class="pl-deals-sum">
+        <div><span>угод</span><b>${t.deals}</b></div>
+        <div><span>обсяг</span><b>${plMoney(t.volume)}</b></div>
+        <div><span>комісія</span><b>${plMoney(t.commission)}</b></div>
+        <div><span>менеджерам</span><b>${plMoney(t.manager)}</b></div>
+        <div><span>агенції</span><b>${plMoney(t.agency)}</b></div>
+      </div>
+    </div>
+    ${t.stale ? `<div class="pl-deals-note">⚠ ${t.stale} ${
+      t.stale === 1 ? 'звіт' : 'звіти'} без картки в «Угоді». Прибрати звіт — значить зняти його гроші
+      й саму угоду з місяця цього менеджера.</div>` : ''}
+    <div class="pl-deals">${rows || `<div style="color:var(--text-m);font-size:12px;padding:10px 2px;">
+      За ${month} закритих угод немає</div>`}</div>`;
+}
+
+// Видалення звіту прибирає з місяця і гроші, і саму угоду, тому питаємо. Якщо
+// картка досі стоїть в «Угоді», вимога заповнити звіт зʼявиться в менеджера
+// знову — це не обхід звітності, а її скидання.
+async function plDeleteDeal(id) {
+  const r = (_plDeals || []).find(x => x.id === id);
+  if (!r) return;
+  const ok = confirm(`Видалити звіт «${r.object_title}» (${plMoney(r.amount)})?\n\n`
+    + `З місяця ${r.manager} зникне ця угода, ${plMoney(r.commission_manager)} заробітку `
+    + `і ${plMoney(r.commission_agency)} комісії агенції.`
+    + (r.stale ? '' : '\n\nКартка досі стоїть в «Угоді», тож менеджер знову побачить вимогу заповнити звіт.'));
+  if (!ok) return;
+
+  const res = await fetch(`/api/deals/${id}`, { method: 'DELETE' });
+  if (!res.ok) return showToast('❌ Не вдалося видалити звіт');
+  showToast('Звіт видалено — гроші й угода зняті з місяця');
+  renderPlannerTeamView();
 }
 
 async function plOpenManager(id) {
@@ -7627,6 +7891,9 @@ async function plSaveSettings() {
     body: JSON.stringify({
       dealsPerMonth: parseInt(document.getElementById('pl-goal-deals').value, 10),
       clientsPerMonth: parseInt(document.getElementById('pl-goal-clients').value, 10),
+      // Порожнє поле — це нуль, тобто «цілі немає». Сервер читає його так само.
+      agencyGoalMonth: document.getElementById('pl-goal-agency').value || 0,
+      managerGoalMonth: document.getElementById('pl-goal-manager').value || 0,
       workDays,
     }),
   });

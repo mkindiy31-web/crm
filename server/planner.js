@@ -37,11 +37,19 @@ async function calendarNow(pool) {
 
 // ───────────────────────────── налаштування ─────────────────────────────
 
+// Цілі по грошах віддаються числом, а не рядком: NUMERIC драйвер приносить
+// рядком, і на фронтенді «5000» > «40000» порівнялося б як текст.
 async function getSettings(pool) {
   const { rows } = await pool.query(
-    `SELECT deals_per_month, clients_per_month, work_days FROM plan_settings WHERE id = 1`
+    `SELECT deals_per_month, clients_per_month, work_days,
+            agency_goal_month::float  AS agency_goal_month,
+            manager_goal_month::float AS manager_goal_month
+     FROM plan_settings WHERE id = 1`
   );
-  return rows[0] || { deals_per_month: 2, clients_per_month: 30, work_days: [1, 2, 3, 4, 5] };
+  return rows[0] || {
+    deals_per_month: 2, clients_per_month: 30, work_days: [1, 2, 3, 4, 5],
+    agency_goal_month: 0, manager_goal_month: 0,
+  };
 }
 
 // Канали банку ідей. Список живе на сервері, бо з нього перевіряється те, що
@@ -634,11 +642,18 @@ async function managerView(pool, userId) {
       },
       // Гроші менеджера — тільки його власні. Чужі заробітки його не
       // стосуються, тому в зведенні команди вони лежать окремо.
+      //
+      // `goal` — місячна ціль заробітку; окрема шкала, у сотню відсотків
+      // плану не входить. Нуль означає, що ціль не поставлена: інтерфейс тоді
+      // показує саму суму, бо шкала без знаменника нічого не каже.
       money: {
         volume: money.volume,
         commission: money.commission,
         earned: money.earned,
         shared: money.shared,
+        goal: settings.manager_goal_month,
+        pct: pct(money.earned, settings.manager_goal_month),
+        left: Math.max(0, settings.manager_goal_month - money.earned),
       },
       // Усі пункти плану одним списком — для шкали й розбивки під нею.
       lines,
@@ -665,7 +680,15 @@ async function overview(pool) {
   const { rows: managers } = await pool.query(
     `SELECT id, display_name FROM users WHERE active AND in_planner ORDER BY display_name`
   );
-  if (!managers.length) return { calendar: cal, settings, managers: [] };
+  // Порожня команда все одно віддає повну форму відповіді: сторінка власника
+  // читає `agency` і `expectedPct` без перевірок, і відсутнє поле поклало б її.
+  if (!managers.length) {
+    return {
+      calendar: cal, settings, expectedPct: 0, managers: [],
+      agency: { earned: 0, volume: 0, commission: 0, goal: settings.agency_goal_month, pct: 0,
+                left: settings.agency_goal_month },
+    };
+  }
 
   const ids = managers.map(m => m.id);
 
@@ -742,51 +765,71 @@ async function overview(pool) {
   );
   const expectedPct = pct(totals.due, totals.total);
 
+  const rows = managers.map(m => {
+    const w = byWeek.get(m.id) || { total: 0, done: 0, overdue: 0 };
+    const mo = byMonth.get(m.id) || { total: 0, done: 0, due: 0 };
+    const f = facts(m.id);
+    const t = byToday.get(m.id) || { total: 0, done: 0 };
+    const mn = money(m.id);
+    const pend = pending(m.id);
+
+    // Той самий набір пунктів, що й у менеджера на його сторінці: дії з
+    // виданими картками плюс клієнти з воронки та угоди зі звітів.
+    const overall = overallFromLines([
+      ...(linesByUser.get(m.id) || []),
+      { done: f.clients, quota: settings.clients_per_month },
+      { done: mn.deals, quota: settings.deals_per_month },
+    ]);
+
+    return {
+      id: m.id,
+      name: m.display_name,
+      today: { done: t.done, total: t.total, pct: pct(t.done, t.total) },
+      week: { done: w.done, total: w.total, pct: pct(w.done, w.total), overdue: w.overdue },
+      month: { done: mo.done, total: mo.total, pct: pct(mo.done, mo.total) },
+      // Головне число картки — рахується так само, як у менеджера. `raw`
+      // потрібен інтерфейсу, щоб не показати «0%» там, де прогрес є, але
+      // менший за пів відсотка.
+      overall: { pct: overall.pct, raw: overall.raw, lines: overall.counted.length },
+      clients: { done: f.clients, quota: settings.clients_per_month, pct: pct(f.clients, settings.clients_per_month) },
+      deals: {
+        done: mn.deals, quota: settings.deals_per_month,
+        pct: pct(mn.deals, settings.deals_per_month),
+        pending: pend.length,
+      },
+      // Суми бачить лише власник — у менеджера свої лежать у його планері.
+      // Ціль заробітку одна на всіх, як і решта цілей: агенція ставить план
+      // командою. Шкала окрема від сотні відсотків плану.
+      money: { volume: mn.volume, commission: mn.commission, earned: mn.earned,
+               agency: mn.agency, shared: mn.shared,
+               goal: settings.manager_goal_month,
+               pct: pct(mn.earned, settings.manager_goal_month),
+               left: Math.max(0, settings.manager_goal_month - mn.earned) },
+      // Людина без жодної виданої задачі не «відстає» — їй просто ще нічого
+      // не поставили. Позначати її червоним означає ховати тих, хто справді
+      // не встигає.
+      behind: w.total > 0 && overall.pct + 15 < expectedPct,
+    };
+  });
+
+  // Гроші агенції за місяць — сума по тих самих звітах, із якої вже порахована
+  // кожна картка. Рахується тут, а не у верстці: інакше шкала агенції й суми
+  // на картках менеджерів стали б двома різними відповідями на одне питання.
+  const agencyEarned = rows.reduce((s, r) => s + r.money.agency, 0);
+
   return {
     calendar: cal,
     settings,
     expectedPct,
-    managers: managers.map(m => {
-      const w = byWeek.get(m.id) || { total: 0, done: 0, overdue: 0 };
-      const mo = byMonth.get(m.id) || { total: 0, done: 0, due: 0 };
-      const f = facts(m.id);
-      const t = byToday.get(m.id) || { total: 0, done: 0 };
-      const mn = money(m.id);
-      const pend = pending(m.id);
-
-      // Той самий набір пунктів, що й у менеджера на його сторінці: дії з
-      // виданими картками плюс клієнти з воронки та угоди зі звітів.
-      const overall = overallFromLines([
-        ...(linesByUser.get(m.id) || []),
-        { done: f.clients, quota: settings.clients_per_month },
-        { done: mn.deals, quota: settings.deals_per_month },
-      ]);
-
-      return {
-        id: m.id,
-        name: m.display_name,
-        today: { done: t.done, total: t.total, pct: pct(t.done, t.total) },
-        week: { done: w.done, total: w.total, pct: pct(w.done, w.total), overdue: w.overdue },
-        month: { done: mo.done, total: mo.total, pct: pct(mo.done, mo.total) },
-        // Головне число картки — рахується так само, як у менеджера. `raw`
-        // потрібен інтерфейсу, щоб не показати «0%» там, де прогрес є, але
-        // менший за пів відсотка.
-        overall: { pct: overall.pct, raw: overall.raw, lines: overall.counted.length },
-        clients: { done: f.clients, quota: settings.clients_per_month, pct: pct(f.clients, settings.clients_per_month) },
-        deals: {
-          done: mn.deals, quota: settings.deals_per_month,
-          pct: pct(mn.deals, settings.deals_per_month),
-          pending: pend.length,
-        },
-        // Суми бачить лише власник — у менеджера свої лежать у його планері.
-        money: { volume: mn.volume, commission: mn.commission, earned: mn.earned,
-                 agency: mn.agency, shared: mn.shared },
-        // Людина без жодної виданої задачі не «відстає» — їй просто ще нічого
-        // не поставили. Позначати її червоним означає ховати тих, хто справді
-        // не встигає.
-        behind: w.total > 0 && overall.pct + 15 < expectedPct,
-      };
-    }),
+    agency: {
+      earned: agencyEarned,
+      volume: rows.reduce((s, r) => s + r.money.volume, 0),
+      commission: rows.reduce((s, r) => s + r.money.commission, 0),
+      goal: settings.agency_goal_month,
+      pct: pct(agencyEarned, settings.agency_goal_month),
+      left: Math.max(0, settings.agency_goal_month - agencyEarned),
+    },
+    managers: rows,
   };
 }
 

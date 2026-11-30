@@ -182,8 +182,21 @@ router.put('/settings', requireAdmin, async (req, res) => {
     ? [...new Set(b.workDays.map(Number).filter(d => d >= 1 && d <= 7))].sort()
     : null;
 
+  // Цілі по грошах, на відміну від угод і клієнтів, можуть бути нулем: нуль
+  // означає «цілі немає», і шкала заробітку тоді не малюється. Порожнє поле
+  // читається так само — інакше власник не мав би способу шкалу прибрати.
+  const moneyGoal = (v) => {
+    const n = Number(String(v ?? '').replace(',', '.').trim() || 0);
+    return Number.isFinite(n) && n >= 0 ? Math.round(n * 100) / 100 : null;
+  };
+  const agencyGoal = moneyGoal(b.agencyGoalMonth);
+  const managerGoal = moneyGoal(b.managerGoalMonth);
+
   if (!(deals > 0) || !(clients > 0)) {
     return res.status(400).json({ error: 'Цілі мають бути більші за нуль' });
+  }
+  if (agencyGoal === null || managerGoal === null) {
+    return res.status(400).json({ error: 'Ціль по грошах має бути числом і не меншою за нуль' });
   }
   if (!days || !days.length) {
     return res.status(400).json({ error: 'Має бути хоча б один робочий день' });
@@ -191,9 +204,10 @@ router.put('/settings', requireAdmin, async (req, res) => {
 
   await pool.query(
     `UPDATE plan_settings
-     SET deals_per_month = $1, clients_per_month = $2, work_days = $3::int[], updated_at = now()
+     SET deals_per_month = $1, clients_per_month = $2, work_days = $3::int[],
+         agency_goal_month = $4, manager_goal_month = $5, updated_at = now()
      WHERE id = 1`,
-    [deals, clients, days]
+    [deals, clients, days, agencyGoal, managerGoal]
   );
   res.json(await planner.getSettings(pool));
 });
