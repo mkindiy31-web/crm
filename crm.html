@@ -1065,6 +1065,21 @@
   .pl-money-head b i { font-style: normal; font-size: 11px; font-weight: 400;
                        color: var(--text-m); margin-left: 4px; }
   .pl-money-sub { font-size: 10px; color: var(--text-m); margin-top: 6px; }
+  .pl-goal-edit { background: none; border: none; border-bottom: 1px dashed var(--text-m);
+                  color: var(--text-s); font-size: 10px; font-family: inherit; padding: 0;
+                  cursor: pointer; margin-left: 4px; }
+  .pl-goal-edit:hover { color: var(--accent-b); border-bottom-color: var(--accent-b); }
+  .pl-goal-form { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .pl-goal-form input { width: 110px; padding: 5px 8px; background: var(--bg2);
+                        border: 1px solid var(--border-s); border-radius: 5px; color: var(--text);
+                        font-size: 12px; font-family: inherit; }
+  .pl-goal-form input:focus { outline: none; border-color: var(--accent); }
+  .pl-goal-form button { background: var(--accent-b); color: #0a0a0d; border: none; border-radius: 5px;
+                         font-size: 11px; font-weight: 700; padding: 5px 11px; cursor: pointer;
+                         font-family: inherit; }
+  .pl-goal-form .pl-goal-form-x { background: none; color: var(--text-s); font-weight: 400;
+                                  border: 1px solid var(--border-s); }
+  .pl-goal-form i { font-style: normal; color: var(--text-m); font-size: 10px; }
   .pl-person-money { margin-top: 10px; }
   .pl-person-money .pl-bar { height: 5px; margin-top: 0; }
 
@@ -6688,7 +6703,7 @@ function plRenderManager(wrap, d, who) {
       ${who ? `<div style="margin-bottom:14px;"><button class="btn btn-ghost" onclick="showView('plannerTeam', null)">← До зведення</button>
                <span style="margin-left:10px;font-size:14px;color:var(--accent-b);font-weight:700;">${escHtml(who)}</span></div>` : ''}
 
-      ${plGoalStripHtml(d)}
+      ${plGoalStripHtml(d, !readOnly)}
       ${plHeroHtml(d)}
 
       ${readOnly ? '' : `
@@ -6959,7 +6974,7 @@ function plRefreshAfterDeal() {
 // існує решта плану, але в загальному списку вони один пункт із пʼяти і
 // губляться між постами. Тут вони названі першими, а поруч — скільки клієнтів
 // для цього треба: саме цей звʼязок і є план агенції.
-function plGoalStripHtml(d) {
+function plGoalStripHtml(d, editable) {
   const deals = d.month.deals, clients = d.month.clients;
   const money = d.month.money;
   const pending = deals.pendingList || [];
@@ -6996,7 +7011,7 @@ function plGoalStripHtml(d) {
 
       ${plMoneyBarHtml({
         label: 'Ваш заробіток за місяць',
-        money, cls: 'pl-money-wide',
+        money, cls: 'pl-money-wide', editable,
         sub: `обсяг продажу ${plMoney(money.volume)} · загальна комісія ${plMoney(money.commission)}`,
       })}
 
@@ -7015,29 +7030,74 @@ function plGoalStripHtml(d) {
 //
 // Без поставленої цілі смужки немає: при нульовому знаменнику вона показувала б
 // або нуль, або сотню, і обидва числа були б неправдою. Тоді просто сума.
-function plMoneyBarHtml({ label, money, sub, cls }) {
+// `editable` вмикає кнопку «змінити ціль» — і лише на власній сторінці. Коли
+// власник дивиться чужу дошку, кнопки немає: роут ставить ціль тому, хто в
+// сесії, тож інакше власник змінював би ціль собі, думаючи, що міняє чужу.
+function plMoneyBarHtml({ label, money, sub, cls, editable }) {
   const m = money || {};
   const earned = m.earned || 0;
   const goal = m.goal || 0;
   const tail = sub ? ` · ${sub}` : '';
+  const edit = editable
+    ? `<button class="pl-goal-edit" onclick="plEditMoneyGoal()">${goal ? 'змінити ціль' : 'поставити ціль'}</button>`
+    : '';
+  // Чия це ціль, видно прямо: спільну ставить агенція, і менеджер має
+  // розуміти, що своєю він її перекриває, а не псує.
+  const whose = goal && m.goalOwn === false ? ' · ціль агенції' : (goal && m.goalOwn ? ' · ваша ціль' : '');
 
   if (!goal) {
     return `
-      <div class="pl-money ${cls || ''}">
+      <div class="pl-money ${cls || ''}" id="pl-money-box">
         <div class="pl-money-head"><span>${label}</span><b>${plMoney(earned)}</b></div>
-        <div class="pl-money-sub">ціль не поставлена${tail}</div>
+        <div class="pl-money-sub">ціль не поставлена${tail} ${edit}</div>
       </div>`;
   }
 
   return `
-    <div class="pl-money ${cls || ''}">
-      <div class="pl-money-head"><span>${label}</span>
+    <div class="pl-money ${cls || ''}" id="pl-money-box">
+      <div class="pl-money-head"><span>${label}${whose}</span>
         <b>${plMoney(earned)}<i>/ ${plMoney(goal)}</i></b></div>
       <div class="pl-bar ${plBarClass(m.pct)}"><i style="width:0%" data-w="${m.pct}"></i></div>
       <div class="pl-money-sub">${m.pct}%${earned >= goal
         ? ' · ціль закрита 🎉'
-        : ` · лишилось ${plMoney(m.left)}`}${tail}</div>
+        : ` · лишилось ${plMoney(m.left)}`}${tail} ${edit}</div>
     </div>`;
+}
+
+// Правка власної цілі прямо в шкалі: поле з'являється на місці підпису, щоб не
+// тягнути заради одного числа ще одне вікно.
+function plEditMoneyGoal() {
+  const box = document.getElementById('pl-money-box');
+  if (!box || box.querySelector('#pl-goal-my')) return;
+  const m = (_plData && _plData.month.money) || {};
+  // У полі стоїть лише особиста ціль. Спільну не підставляємо: інакше
+  // «зберегти» без змін перетворило б ціль агенції на особисту копію, і
+  // наступна зміна спільної цілі цього менеджера вже не торкнулася б.
+  const mine = m.goalOwn ? Math.round(m.goal) : '';
+
+  box.querySelector('.pl-money-sub').innerHTML = `
+    <span class="pl-goal-form">
+      <input id="pl-goal-my" type="number" min="0" step="100" value="${mine}" placeholder="сума в $"
+             onkeydown="if(event.key==='Enter')plSaveMoneyGoal();if(event.key==='Escape')renderPlannerView()">
+      <button onclick="plSaveMoneyGoal()">Зберегти</button>
+      <button class="pl-goal-form-x" onclick="renderPlannerView()">Скасувати</button>
+      <i>порожнє поле — діє спільна ціль агенції</i>
+    </span>`;
+  box.querySelector('#pl-goal-my').focus();
+}
+
+async function plSaveMoneyGoal() {
+  const el = document.getElementById('pl-goal-my');
+  if (!el) return;
+  const res = await fetch('/api/planner/my-goal', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ goal: el.value }),
+  });
+  const data = await res.json().catch(() => null);
+  if (!res.ok) return showToast('❌ ' + ((data && data.error) || 'Не вдалося зберегти ціль'));
+  showToast(data.own ? `✅ Ваша ціль: ${plMoney(data.goal)}` : 'Діє спільна ціль агенції');
+  renderPlannerView();
 }
 
 // Суми в доларах без копійок: у звітах це тисячі, і дробова частина лише
@@ -7611,8 +7671,9 @@ function plPersonCardHtml(m, i, d) {
       ${m.money.goal ? `
         <div class="pl-person-money">
           <div class="pl-bar ${plBarClass(m.money.pct)}"><i style="width:0%" data-w="${m.money.pct}"></i></div>
-          <div class="pl-money-sub">${m.money.pct}% цілі заробітку${m.money.earned >= m.money.goal
-            ? ' · закрита 🎉' : ` · лишилось ${plMoney(m.money.left)}`}</div>
+          <div class="pl-money-sub">${m.money.pct}% ${m.money.goalOwn ? 'власної цілі' : 'цілі агенції'}${
+            m.money.earned >= m.money.goal
+              ? ' · закрита 🎉' : ` · лишилось ${plMoney(m.money.left)}`}</div>
         </div>` : ''}
     </div>`;
 }
@@ -7697,7 +7758,7 @@ async function renderPlannerTeamView() {
         <label style="font-size:11px;color:var(--text-s);" title="Нуль або порожнє поле — шкали заробітку не буде">Комісія агенції, $<br>
           <input id="pl-goal-agency" type="number" min="0" step="100" value="${tpl.settings.agency_goal_month || ''}" placeholder="без цілі"
                  style="width:130px;margin-top:4px;padding:8px 10px;background:var(--card-bg);border:1px solid var(--border-s);color:var(--text);font-size:13px;"></label>
-        <label style="font-size:11px;color:var(--text-s);" title="Однакова для кожного менеджера">Заробіток менеджера, $<br>
+        <label style="font-size:11px;color:var(--text-s);" title="Спільна ціль для всіх. Менеджер може поставити собі свою — тоді діє його">Заробіток менеджера, $<br>
           <input id="pl-goal-manager" type="number" min="0" step="100" value="${tpl.settings.manager_goal_month || ''}" placeholder="без цілі"
                  style="width:150px;margin-top:4px;padding:8px 10px;background:var(--card-bg);border:1px solid var(--border-s);color:var(--text);font-size:13px;"></label>
         <div style="font-size:11px;color:var(--text-s);">Робочі дні<br>

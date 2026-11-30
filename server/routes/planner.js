@@ -65,6 +65,31 @@ router.delete('/tasks/:id', async (req, res) => {
   res.status(204).end();
 });
 
+// Особиста ціль заробітку на місяць. Ставить її сам менеджер і тільки собі:
+// id беремо з сесії, а не з тіла запиту, тож чужу ціль цим роутом не змінити.
+//
+// Порожнє поле (або нуль) означає не «без цілі», а «діє спільна ціль агенції»:
+// інакше менеджер міг би зняти з себе ту, що поставив власник.
+router.put('/my-goal', async (req, res) => {
+  const raw = String((req.body || {}).goal ?? '').replace(',', '.').trim();
+  let goal = null;
+  if (raw !== '') {
+    const n = Number(raw);
+    if (!Number.isFinite(n) || n < 0) {
+      return res.status(400).json({ error: 'Ціль має бути числом і не меншою за нуль' });
+    }
+    goal = n > 0 ? Math.round(n * 100) / 100 : null;
+  }
+
+  const { rows } = await pool.query(
+    `UPDATE users SET money_goal_month = $1 WHERE id = $2
+     RETURNING money_goal_month::float AS goal`,
+    [goal, req.user.id]
+  );
+  const settings = await planner.getSettings(pool);
+  res.json(planner.moneyGoalFor(rows[0].goal, settings.manager_goal_month));
+});
+
 // ───────────────────────────── банк ідей ─────────────────────────────
 
 router.get('/ideas', async (req, res) => {

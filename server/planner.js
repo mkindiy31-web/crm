@@ -52,6 +52,17 @@ async function getSettings(pool) {
   };
 }
 
+// Ціль заробітку конкретного менеджера: особиста, якщо він її собі поставив,
+// інакше спільна з налаштувань плану. Одна функція на обидві сторінки, щоб
+// менеджер у себе і власник у зведенні бачили те саме число.
+//
+// `own` потрібен інтерфейсу: «ваша ціль» і «ціль агенції» — різні речі, і
+// плутати їх не можна, бо від цього залежить, хто її може змінити.
+function moneyGoalFor(personal, common) {
+  const p = personal === null || personal === undefined ? null : Number(personal);
+  return p === null ? { goal: common, own: false } : { goal: p, own: true };
+}
+
 // Канали банку ідей. Список живе на сервері, бо з нього перевіряється те, що
 // приходить із форми: інакше в базу можна було б покласти будь-який рядок, і
 // ідея назавжди лишилася б у каналі, якого немає в інтерфейсі.
@@ -479,6 +490,12 @@ async function managerView(pool, userId) {
   const settings = await getSettings(pool);
   const actions = await getActions(pool);
 
+  // Особиста ціль заробітку, якщо менеджер її собі поставив.
+  const { rows: self } = await pool.query(
+    `SELECT money_goal_month::float AS goal FROM users WHERE id = $1`, [userId]
+  );
+  const moneyGoal = moneyGoalFor(self.length ? self[0].goal : null, settings.manager_goal_month);
+
   // Дошка — це рівно поточний тиждень. Місячні картки теж розкладені по днях
   // і потрапляють сюди своїм тижнем, тож окремої умови для них більше немає:
   // раніше вона вивалювала на дошку всі двадцять постів місяця одразу.
@@ -651,9 +668,10 @@ async function managerView(pool, userId) {
         commission: money.commission,
         earned: money.earned,
         shared: money.shared,
-        goal: settings.manager_goal_month,
-        pct: pct(money.earned, settings.manager_goal_month),
-        left: Math.max(0, settings.manager_goal_month - money.earned),
+        goal: moneyGoal.goal,
+        goalOwn: moneyGoal.own,
+        pct: pct(money.earned, moneyGoal.goal),
+        left: Math.max(0, moneyGoal.goal - money.earned),
       },
       // Усі пункти плану одним списком — для шкали й розбивки під нею.
       lines,
@@ -678,7 +696,8 @@ async function overview(pool) {
   const settings = await getSettings(pool);
 
   const { rows: managers } = await pool.query(
-    `SELECT id, display_name FROM users WHERE active AND in_planner ORDER BY display_name`
+    `SELECT id, display_name, money_goal_month::float AS money_goal
+     FROM users WHERE active AND in_planner ORDER BY display_name`
   );
   // Порожня команда все одно віддає повну форму відповіді: сторінка власника
   // читає `agency` і `expectedPct` без перевірок, і відсутнє поле поклало б її.
@@ -772,6 +791,7 @@ async function overview(pool) {
     const t = byToday.get(m.id) || { total: 0, done: 0 };
     const mn = money(m.id);
     const pend = pending(m.id);
+    const goal = moneyGoalFor(m.money_goal, settings.manager_goal_month);
 
     // Той самий набір пунктів, що й у менеджера на його сторінці: дії з
     // виданими картками плюс клієнти з воронки та угоди зі звітів.
@@ -802,9 +822,9 @@ async function overview(pool) {
       // командою. Шкала окрема від сотні відсотків плану.
       money: { volume: mn.volume, commission: mn.commission, earned: mn.earned,
                agency: mn.agency, shared: mn.shared,
-               goal: settings.manager_goal_month,
-               pct: pct(mn.earned, settings.manager_goal_month),
-               left: Math.max(0, settings.manager_goal_month - mn.earned) },
+               goal: goal.goal, goalOwn: goal.own,
+               pct: pct(mn.earned, goal.goal),
+               left: Math.max(0, goal.goal - mn.earned) },
       // Людина без жодної виданої задачі не «відстає» — їй просто ще нічого
       // не поставили. Позначати її червоним означає ховати тих, хто справді
       // не встигає.
@@ -869,6 +889,6 @@ async function weekSummary(pool, weekKey) {
 module.exports = {
   calendarNow, getSettings, getActions, ensureTasks, markOverdue, promoteToday,
   weekSummary, refreshAll, freeIdeas, takeIdea, returnIdea,
-  managerView, overview, crmFacts, spreadOverDays, pct,
+  managerView, overview, crmFacts, spreadOverDays, pct, moneyGoalFor,
   IDEA_CHANNELS, IDEA_CHANNEL_KEYS, cleanChannel,
 };
