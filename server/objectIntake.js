@@ -7,18 +7,23 @@
 // The states and what each one collects are fixed by _plan/STATES.md, which the
 // owner approved on 2026-10-31 together with the screens.
 
-const STEPS = ['photos', 'type', 'purpose', 'district', 'condition', 'specs', 'owner', 'confirm'];
+// Головне фото окремим кроком, далі решта фото; заголовок першим питанням, опис
+// після цифр (Марко 30.11.2026, аркуш kroky-obyekta-bot.html затверджено того ж дня).
+const STEPS = ['photos', 'morePhotos', 'title', 'type', 'purpose', 'district', 'condition', 'specs', 'description', 'owner', 'confirm'];
 const TERMINAL = ['published', 'draft', 'cancelled'];
 
 // Which keys of item_data belong to which step, so "back" can undo exactly one
 // answer and `edit` can redo exactly one field.
 const STEP_FIELDS = {
   photos: ['photos'],
+  morePhotos: [],
+  title: ['title'],
   type: ['propType', 'siteTermId'],
   purpose: ['purpose'],
   district: ['district', 'districtTermId'],
   condition: ['condition'],
   specs: ['price', 'currency', 'area', 'rooms', 'floor', 'totalFloors'],
+  description: ['description'],
   owner: ['ownerName', 'ownerPhone'],
   confirm: [],
 };
@@ -26,7 +31,10 @@ const STEP_FIELDS = {
 // Steps that answer with a tap. Text sent here is not an answer: the bot repeats
 // the question instead of silently dropping it.
 const BUTTON_STEPS = ['type', 'purpose', 'district', 'condition'];
-const TEXT_STEPS = ['specs', 'owner'];
+const TEXT_STEPS = ['title', 'specs', 'description', 'owner'];
+
+const MAX_TITLE = 120;
+const MAX_DESCRIPTION = 3000;
 
 const MAX_OBJECT_PHOTOS = 30;
 
@@ -172,6 +180,7 @@ function parseOwner(text) {
 
 // What the confirm screen has to show, in the order the screens show it.
 const SUMMARY_ORDER = [
+  ['title', 'Заголовок'],
   ['propType', 'Тип'],
   ['purpose', 'Продаж чи оренда'],
   ['district', 'Район'],
@@ -180,6 +189,7 @@ const SUMMARY_ORDER = [
   ['area', 'Площа'],
   ['rooms', 'Кімнат'],
   ['floor', 'Поверх'],
+  ['description', 'Опис'],
   ['ownerName', 'Власник'],
   ['ownerPhone', 'Телефон власника'],
 ];
@@ -206,6 +216,8 @@ module.exports = {
   BUTTON_STEPS,
   TEXT_STEPS,
   MAX_OBJECT_PHOTOS,
+  MAX_TITLE,
+  MAX_DESCRIPTION,
   SUMMARY_ORDER,
   nextStep,
   prevStep,

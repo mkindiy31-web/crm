@@ -77,7 +77,9 @@ async function publishDraft(userId, s, draft) {
     ...data,
     id,
     title: data.title || buildTitle(data),
-    description: data.description || buildDescription(data),
+    // Опис з бота пише менеджер; пропущений лишається порожнім. Збирається з цифр
+    // лише для чернетки, заведеної до кроку опису (30.11.2026).
+    description: 'description' in data ? data.description : buildDescription(data),
     status: 'available',
     siteStatus: 'pending',          // picked up once the CRM -> site leg exists
     createdByName: 'Бот',

@@ -1135,6 +1135,15 @@ async function processTextUpdate(userId, text) {
 // Альбом, який менеджер на картці обʼєкта назвав скріншотами клієнта, іде в розбір.
 pult.setScreenshotHandler((userId, fileIds) => processBatch(userId, fileIds.slice(0, MAX_PHOTOS)));
 
+// Пачка тримає фото з номерами повідомлень і віддає їх у порядку, в якому
+// менеджер їх надіслав, а не в якому дійшли запити.
+function addToBatch(entry, fileId, messageId) {
+  if (entry.items.length >= BATCH_CAP) return;
+  entry.items.push({ fileId, messageId: Number(messageId) || 0 });
+  entry.items.sort((a, b) => a.messageId - b.messageId);
+  entry.fileIds = entry.items.map(x => x.fileId);
+}
+
 function scheduleFlush(key, userId, settings) {
   const entry = pendingBatches.get(key);
   if (!entry) return;
@@ -1316,17 +1325,21 @@ router.post('/:userId', async (req, res) => {
     }
 
     const largest = msg.photo[msg.photo.length - 1];
-    const key = `ph:${userId}:${msg.media_group_id || 'single-' + msg.message_id}`;
+    // Одна пачка на менеджера, а не на альбом: альбом у Telegram до 10 фото, і
+    // 20 фото приходять двома альбомами. Запити вебхука приходять у довільному
+    // порядку, тому порядок фото береться з номера повідомлення: перше, яке
+    // менеджер обрав у Telegram, лишається першим (Марко, 30.11.2026).
+    const key = `ph:${userId}`;
     let entry = pendingBatches.get(key);
     if (!entry) {
-      entry = { userId, timer: null, fileIds: [] };
+      entry = { userId, timer: null, fileIds: [], items: [] };
       pendingBatches.set(key, entry);
     }
-    if (entry.fileIds.length < BATCH_CAP) entry.fileIds.push(largest.file_id);
+    addToBatch(entry, largest.file_id, msg.message_id);
     scheduleFlush(key, userId, s);
   } catch (err) {
     console.error('Telegram webhook error:', err);
   }
 });
 
-module.exports = { router, checkAndRemindPendingIntakes, checkAndRemindSourceFixes, advanceSourceFixQueue };
+module.exports = { router, addToBatch, checkAndRemindPendingIntakes, checkAndRemindSourceFixes, advanceSourceFixQueue };

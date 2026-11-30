@@ -46,21 +46,35 @@ const CHOICES = {
 // as on the approved screen.
 const DISTRICTS_SHOWN = 6;
 
-// The counter the screens show covers the five answered steps, not photos.
-const COUNTED = ['type', 'purpose', 'district', 'condition', 'specs'];
+// The counter covers the seven answered steps, not photos and not the owner
+// (kroky-obyekta-bot.html, затверджено 30.11.2026).
+const COUNTED = ['title', 'type', 'purpose', 'district', 'condition', 'specs', 'description'];
 
 const QUESTION = {
-  photos: 'Кидай фото обʼєкта, скільки є. Решта займе близько хвилини.\n<i>перше фото стане головним, порядок можна змінити потім</i>',
+  photos: 'Кинь головне фото обʼєкта, воно стоїть першим на сайті\n<i>одне фото, решту попрошу наступним</i>',
+  morePhotos: 'Головне є. Тепер решту фото, скільки є',
+  title: 'Як назвати обʼєкт на сайті?\n<i>наприклад: Двокімнатна з ремонтом біля парку</i>',
   type: 'Що це за обʼєкт?',
   purpose: 'Продаж чи оренда?',
   district: 'Район?',
   condition: 'Стан?',
   specs: 'Тепер одним рядком: ціна, площа, кімнати, поверх\n<i>наприклад: 55 тисяч, 62 метри, 2 кімнати, 4 з 9</i>',
+  description: 'Опис для сайту: що в квартирі, що поруч, чим хороша\n<i>ціну, площу і поверх писати не треба, вони вже є на сайті окремо</i>',
   owner: 'Чий це обʼєкт? Імʼя і номер продавця одним рядком.\n<i>номер назовні не йде, він лише в срм</i>',
 };
 
 function uid() {
   return Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+}
+
+// Текст менеджера йде в повідомлення з parse_mode HTML: знаки < > & екрануються.
+function esc(t) {
+  return String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+function shorten(t, n) {
+  const one = String(t).replace(/\s+/g, ' ').trim();
+  return one.length > n ? one.slice(0, n - 1).trimEnd() + '…' : one;
 }
 
 function stepLabel(step) {
@@ -107,7 +121,7 @@ async function dropDraft(id) {
 // фото стирало всі надіслані фото, а дописати фото можна й так, просто надіславши.
 function backStep(step) {
   const back = oi.prevStep(step);
-  return back && back !== 'photos' ? back : null;
+  return back && back !== 'photos' && back !== 'morePhotos' ? back : null;
 }
 
 function navRow(step, extra = []) {
@@ -152,6 +166,7 @@ async function choiceRows(step) {
 
 function summaryText(data) {
   const lines = ['Зібрав ось це:', ''];
+  if (data.title) lines.push(`<b>Заголовок</b> ${esc(data.title)}`);
   const typeLine = [data.propType, data.purpose && data.purpose.toLowerCase()].filter(Boolean).join(', ');
   if (typeLine) lines.push(`<b>Тип</b> ${typeLine}`);
   if (data.district) lines.push(`<b>Район</b> ${data.district}`);
@@ -163,11 +178,12 @@ function summaryText(data) {
     const sign = data.currency === 'UAH' ? 'грн' : data.currency === 'EUR' ? '€' : '$';
     lines.push(`<b>Ціна</b> ${Number(data.price).toLocaleString('uk-UA').replace(/ /g, ' ')} ${sign}`);
   }
+  if (data.description) lines.push(`<b>Опис</b> ${esc(shorten(data.description, 80))}`);
   if (data.ownerName || data.ownerPhone) {
     lines.push(`<b>Власник</b> ${[data.ownerName, data.ownerPhone].filter(Boolean).join(', ')}`);
   }
   const photos = (data.photos || []).length;
-  lines.push(photos ? `<b>Фото</b> ${photos}, головне перше` : '<b>Фото</b> немає, на сайт піде з першим фото');
+  lines.push(photos ? `<b>Фото</b> ${photos}, головне окремо` : '<b>Фото</b> немає, на сайт піде з першим фото');
   const missing = oi.missingRequired(data);
   if (missing.length) lines.push('', `Бракує: ${missing.join(', ')}`);
   return lines.join('\n');
@@ -188,6 +204,7 @@ function confirmRows(data) {
 
 function editRows() {
   const fields = [
+    ['Заголовок', 'title'], ['Опис', 'description'],
     ['Тип', 'type'], ['Продаж чи оренда', 'purpose'], ['Район', 'district'],
     ['Стан', 'condition'], ['Ціна і площа', 'specs'], ['Власник', 'owner'],
     ['Фото', 'photos'],
@@ -219,9 +236,15 @@ async function prompt(s, draft, prefix = '') {
   if (oi.BUTTON_STEPS.includes(step)) {
     return sendTelegramKeyboard(s.token, s.chatId, text, navRow(step, await choiceRows(step)));
   }
-  if (step === 'owner') {
+  if (step === 'owner' || step === 'title' || step === 'description') {
     return sendTelegramKeyboard(s.token, s.chatId, text,
       navRow(step, [[{ text: 'Пропустити', callback_data: 'o:sk' }]]));
+  }
+  if (step === 'morePhotos') {
+    return sendTelegramKeyboard(s.token, s.chatId, text, [
+      [{ text: 'Більше фото немає', callback_data: 'o:nmore' }],
+      [{ text: 'Скасувати', callback_data: 'o:c' }],
+    ]);
   }
   if (step === 'photos') {
     return sendTelegramKeyboard(s.token, s.chatId, text, [
@@ -263,6 +286,27 @@ async function handlePhotos(userId, s, fileIds) {
     ? ` Більше ${oi.MAX_OBJECT_PHOTOS} не беру, ${r.dropped} не прийняв.`
     : '';
 
+  // Головне фото: перше з пачки (порядок як у Telegram), решта йде до інших фото.
+  // Далі бот просить решту, і при зміні фото з підтвердження теж.
+  if (draft.step === 'photos') {
+    await saveDraft(draft.id, r.data, 'morePhotos', draft.edit_field);
+    const next = { ...draft, item_data: r.data, step: 'morePhotos' };
+    if (r.total > 1) {
+      return sendTelegramKeyboard(s.token, s.chatId,
+        `Головним поставив перше з альбому, решту ${r.total - 1} додав до фото.${tail}\nЩе фото є?`,
+        [[{ text: 'Більше фото немає', callback_data: 'o:nmore' }], [{ text: 'Скасувати', callback_data: 'o:c' }]])
+        .then(() => true);
+    }
+    await prompt(s, next);
+    return true;
+  }
+
+  if (draft.step === 'morePhotos') {
+    const added = r.total - (draft.item_data?.photos || []).length;
+    await advance(s, draft, r.data, `Прийняв ${added} фото, разом з головним ${r.total}.${tail}\n\n`);
+    return true;
+  }
+
   // Photos arriving mid-dialog are added to the batch, but do not move the step.
   if (draft.step !== 'photos') {
     await saveDraft(draft.id, r.data, draft.step, draft.edit_field);
@@ -270,7 +314,6 @@ async function handlePhotos(userId, s, fileIds) {
     return true;
   }
 
-  await advance(s, draft, r.data, `Прийняв ${r.total} фото, стискаю і ставлю знак.\n\n`);
   return true;
 }
 
@@ -281,6 +324,28 @@ async function handleText(userId, s, text) {
 
   if (oi.BUTTON_STEPS.includes(step)) {
     await prompt(s, draft, 'Тут чекаю вибір кнопкою.\n\n');
+    return true;
+  }
+
+  if (step === 'title') {
+    const t = String(text || '').replace(/\s+/g, ' ').trim();
+    if (!t) { await prompt(s, draft); return true; }
+    if (t.length > oi.MAX_TITLE) {
+      await prompt(s, draft, `Заголовок довгий, ${t.length} знаків. Скороти до ${oi.MAX_TITLE}, решту можна в опис.\n\n`);
+      return true;
+    }
+    await advance(s, draft, { ...draft.item_data, title: t });
+    return true;
+  }
+
+  if (step === 'description') {
+    const t = String(text || '').trim();
+    if (!t) { await prompt(s, draft); return true; }
+    if (t.length > oi.MAX_DESCRIPTION) {
+      await prompt(s, draft, `Опис довгий, ${t.length} знаків. Скороти до ${oi.MAX_DESCRIPTION}.\n\n`);
+      return true;
+    }
+    await advance(s, draft, { ...draft.item_data, description: t });
     return true;
   }
 
@@ -304,7 +369,7 @@ async function handleText(userId, s, text) {
     return true;
   }
 
-  if (step === 'photos') {
+  if (step === 'photos' || step === 'morePhotos') {
     await prompt(s, draft, 'Тут чекаю фото.\n\n');
     return true;
   }
@@ -374,6 +439,14 @@ async function handleCallback(userId, s, data, cqId) {
   if (action === 'nph') {
     await ack();
     if (draft.step !== 'photos') { await prompt(s, draft); return true; }
+    // Без фото крок «решта фото» не потрібен.
+    await advance(s, { ...draft, step: 'morePhotos' }, item);
+    return true;
+  }
+
+  if (action === 'nmore') {
+    await ack();
+    if (draft.step !== 'morePhotos') { await prompt(s, draft); return true; }
     await advance(s, draft, item);
     return true;
   }
@@ -421,7 +494,9 @@ async function handleCallback(userId, s, data, cqId) {
 
   if (action === 'sk') {
     await ack();
-    await advance(s, draft, item);
+    if (!['title', 'description', 'owner'].includes(draft.step)) { await prompt(s, draft); return true; }
+    // Пропущений опис лишається порожнім: зібраний з цифр він повторював заголовок.
+    await advance(s, draft, draft.step === 'description' ? { ...item, description: '' } : item);
     return true;
   }
 

@@ -384,6 +384,9 @@
     font-size:10px; font-weight:600; line-height:1; padding:4px 6px; border-radius:4px; pointer-events:none;
   }
   #catalog-photos-list .attach-thumb.sel { outline:2px solid #fff; outline-offset:2px; }
+  #catalog-photos-list .attach-thumb[draggable="true"] { cursor:grab; }
+  #catalog-photos-list .attach-thumb.dragging { opacity:.4; }
+  #catalog-photos-list .attach-thumb.drop-at { outline:2px dashed var(--accent); outline-offset:2px; }
   @media (hover:none) {
     #catalog-photos-list .attach-thumb:hover { transform:none; box-shadow:none; }
     #catalog-photos-list .attach-thumb .attach-del { display:none !important; }
@@ -402,6 +405,11 @@
   @media (hover:hover) { .photo-menu button:hover { background:rgba(255,255,255,.08); } }
   .photo-menu button:focus-visible { outline:2px solid #fff; outline-offset:-2px; }
   .photo-hint { font-size:12px; color:rgba(255,255,255,.5); margin:0 0 8px; }
+  .photo-hint .hint-drag { display:none; }
+  @media (hover: hover) and (pointer: fine) {
+    .photo-hint .hint-drag { display:inline; }
+    .photo-hint .hint-tap { display:none; }
+  }
 
   /* Custom date picker */
   .dp-wrap { position: relative; display: inline-flex; align-items: center; flex: 1;
@@ -1311,7 +1319,7 @@
     <div class="field">
       <label>🖼 Фото</label>
       <div id="catalog-photos-list" style="display:flex;flex-wrap:wrap;gap:7px;margin-bottom:6px;"></div>
-      <p class="photo-hint" id="catalog-photos-hint" hidden>Перше фото головне, воно йде на сайт. Тисни фото, щоб змінити</p>
+      <p class="photo-hint" id="catalog-photos-hint" hidden>Перше фото головне, воно йде на сайт. <span class="hint-drag">Перетягни фото або тисни його, щоб змінити</span><span class="hint-tap">Тисни фото, щоб змінити</span></p>
       <div id="catalog-photos-drop" onclick="document.getElementById('catalog-photos-file').click()"
         style="border:1.5px dashed rgba(255,255,255,0.12);border-radius:5px;padding:10px 14px;cursor:pointer;font-size:11px;color:var(--text-m);text-align:center;transition:all .2s;"
         onmouseover="this.style.borderColor='rgba(176,176,196,0.4)';this.style.color='var(--text-s)'"
@@ -4272,9 +4280,9 @@ function renderCatalogPhotosList() {
   closePhotoMenu();
   const list = document.getElementById('catalog-photos-list');
   list.innerHTML = _catalogPhotos.map((src, i) => `
-    <div class="attach-thumb" role="button" tabindex="0" aria-label="Фото ${i + 1}${i === 0 ? ', головне' : ''}"
+    <div class="attach-thumb" role="button" tabindex="0" aria-label="Фото ${i + 1}${i === 0 ? ', головне' : ''}" data-i="${i}"${canDragPhotos() ? ' draggable="true"' : ''}
          onclick="openPhotoMenu(${i}, this, event.detail === 0)" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openPhotoMenu(${i}, this, true)}">
-      <img src="${src}" alt="">
+      <img src="${src}" alt="" draggable="false">
       ${i === 0 ? '<span class="main-tag">Головне</span>' : ''}
       <button class="attach-del" aria-label="Прибрати фото ${i + 1}" onclick="event.stopPropagation();removeCatalogPhoto(${i})">✕</button>
     </div>
@@ -4282,6 +4290,55 @@ function renderCatalogPhotosList() {
   const hint = document.getElementById('catalog-photos-hint');
   if (hint) hint.hidden = _catalogPhotos.length < 2;
 }
+
+// Перетягування фото мишкою на компʼютері (Марко 30.11.2026): фото стає на місце
+// того, на яке його кинули, на перше місце стає головним. На тачі лише меню фото,
+// бо довге натискання там уже відкриває меню, а не перетягування.
+function canDragPhotos() {
+  return window.matchMedia && matchMedia('(hover: hover) and (pointer: fine)').matches;
+}
+
+let _photoDragFrom = null;
+function moveCatalogPhoto(from, to) {
+  if (from === to || from < 0 || to < 0 || from >= _catalogPhotos.length || to >= _catalogPhotos.length) return;
+  const [p] = _catalogPhotos.splice(from, 1);
+  _catalogPhotos.splice(to, 0, p);
+  renderCatalogPhotosList();
+}
+
+(function wirePhotoDrag() {
+  const list = document.getElementById('catalog-photos-list');
+  if (!list) return;
+  const thumbOf = e => e.target.closest && e.target.closest('#catalog-photos-list .attach-thumb');
+  const clear = () => list.querySelectorAll('.drop-at, .dragging').forEach(t => t.classList.remove('drop-at', 'dragging'));
+  list.addEventListener('dragstart', e => {
+    const t = thumbOf(e);
+    if (!t) return;
+    closePhotoMenu();
+    _photoDragFrom = Number(t.dataset.i);
+    t.classList.add('dragging');
+    e.dataTransfer.effectAllowed = 'move';
+    try { e.dataTransfer.setData('text/plain', String(_photoDragFrom)); } catch (_) {}
+  });
+  list.addEventListener('dragover', e => {
+    if (_photoDragFrom === null) return; // файли ззовні тут не приймаються
+    const t = thumbOf(e);
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'move';
+    list.querySelectorAll('.drop-at').forEach(x => { if (x !== t) x.classList.remove('drop-at'); });
+    if (t && Number(t.dataset.i) !== _photoDragFrom) t.classList.add('drop-at');
+  });
+  list.addEventListener('drop', e => {
+    if (_photoDragFrom === null) return;
+    e.preventDefault();
+    const t = thumbOf(e);
+    const from = _photoDragFrom;
+    _photoDragFrom = null;
+    clear();
+    if (t) moveCatalogPhoto(from, Number(t.dataset.i));
+  });
+  list.addEventListener('dragend', () => { _photoDragFrom = null; clear(); });
+})();
 
 function removeCatalogPhoto(i) {
   _catalogPhotos.splice(i, 1);
