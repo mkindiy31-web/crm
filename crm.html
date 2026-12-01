@@ -1168,9 +1168,134 @@
     .pl-table-scroll { overflow-x: auto; }
     .pl-table { min-width: 560px; }
   }
+
+  /* ═══════════ ІКОНКИ І КАТАЛОГ (01.12.2026) ═══════════
+     Емодзі в оболонці й каталозі замінено лінійними іконками одного набору (Lucide, ISC):
+     однаковий штрих і колір тексту, тому вони однакові на iPhone, Android і компʼютері. */
+  .ic { width: 18px; height: 18px; flex-shrink: 0; fill: none; stroke: currentColor; stroke-width: 1.75;
+        stroke-linecap: round; stroke-linejoin: round; vertical-align: middle; }
+  .sidebar-item .icon { display: inline-flex; align-items: center; justify-content: center; width: 20px; color: var(--text-s); }
+  .sidebar-item.active .icon, .sidebar-item:hover .icon { color: var(--accent-b); }
+  .theme-btn .ic, .hamburger-btn .ic { width: 17px; height: 17px; }
+  .search-wrap .search-icon { display: inline-flex; font-size: 0; }
+  .search-wrap .search-icon .ic { width: 15px; height: 15px; }
+  .btn .ic { width: 15px; height: 15px; stroke-width: 2; }
+  .lbl-short { display: none; }
+
+  /* Панель фільтрів каталогу: один розмір контролів, своя стрілка з відступом від краю */
+  .cat-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 16px 28px 4px; }
+  .cat-field { position: relative; display: flex; align-items: center; }
+  .cat-field .ic { position: absolute; left: 11px; color: var(--text-s); pointer-events: none; width: 15px; height: 15px; }
+  .cat-bar input[type=text], .cat-bar input[type=number], .cat-bar select {
+    height: 36px; padding: 0 12px; background: var(--card-bg); border: 1px solid var(--border-s);
+    border-radius: var(--radius); color: var(--text); font-size: 13px; font-family: inherit; outline: none;
+    transition: border-color .15s;
+  }
+  .cat-bar input::placeholder { color: var(--text-s); opacity: .8; }
+  .cat-bar input:focus, .cat-bar select:focus { border-color: var(--accent); }
+  .cat-bar .cat-q { flex: 1 1 calc(100% - 220px); min-width: 0; order: 1; }
+  .cat-bar .cat-add { order: 2; }
+  .cat-bar > select, .cat-bar > input, .cat-bar > .cat-check { order: 3; }
+  .cat-bar .cat-q input { width: 100%; padding-left: 34px; }
+  .cat-bar input[type=number] { width: 112px; -moz-appearance: textfield; }
+  .cat-bar input[type=number]::-webkit-inner-spin-button, .cat-bar input[type=number]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+  .cat-bar select {
+    -webkit-appearance: none; appearance: none; padding-right: 36px; cursor: pointer;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23848494' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+    background-repeat: no-repeat; background-position: right 12px center; background-size: 16px;
+  }
+  .cat-bar .cat-check { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--text-s); cursor: pointer; white-space: nowrap; min-height: 36px; }
+  .cat-bar .cat-check input { width: 16px; height: 16px; accent-color: var(--accent); }
+  .cat-bar .cat-add { margin-left: auto; white-space: nowrap; height: 36px; }
+  .cat-bar [hidden] { display: none !important; }
+
+  /* Стрілка всіх селектів срм (модалки, задачі, фільтри): своя, на 12 px від краю. Системна стояла
+     впритик до рамки (Назар 01.12.2026). !important, бо частина селектів має inline background. */
+  select:not([multiple]):not([size]) {
+    -webkit-appearance: none; appearance: none; padding-right: 36px !important; cursor: pointer;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23848494' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") !important;
+    background-repeat: no-repeat !important; background-position: right 12px center !important; background-size: 16px !important;
+  }
+  body[data-theme="light"] .cat-bar select { background-color: #fff; }
+
+  /* Плашка статусу на фото: темне скло з кольоровою крапкою, читається на будь-якому кадрі */
+  .catalog-status { display: inline-flex; align-items: center; gap: 6px; background: rgba(10,10,14,.74) !important;
+    color: #f2f2f8 !important; border: none !important; -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
+    font-size: 10px; letter-spacing: .08em; padding: 4px 9px 4px 8px; }
+  .catalog-status::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--st, #50a870); }
+  .catalog-photocount { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; padding: 3px 8px; color: #e6e6ee; }
+  .catalog-photocount .ic { width: 13px; height: 13px; }
+  .catalog-owner > span { display: inline-flex; align-items: center; gap: 6px; }
+  /* Дрібний текст картки читався ледь-ледь (#3e3e4a на #101014, 1.9:1); тепер 5:1 і вище */
+  .catalog-specs, .catalog-owner { color: var(--text-s); }
+  .catalog-owner b { color: var(--text); }
+  .catalog-card { display: flex; flex-direction: column; }
+  .catalog-body { flex: 1; display: flex; flex-direction: column; }
+  .catalog-owner { margin-top: auto; }
+  body[data-theme="light"] .catalog-owner b { color: #14141e; }
+  .catalog-owner .ic { width: 14px; height: 14px; }
+  .catalog-actions .card-btn { width: 32px; height: 32px; border-radius: var(--radius); }
+  .catalog-actions .card-btn .ic { width: 16px; height: 16px; }
+  .catalog-empty { grid-column: 1/-1; display: flex; flex-direction: column; align-items: center; gap: 10px;
+    padding: 56px 16px; color: var(--text-s); font-size: 14px; text-align: center; }
+  .catalog-empty .ic { width: 28px; height: 28px; stroke-width: 1.5; }
+
+  @media (max-width: 860px) {
+    .hamburger-btn, .theme-btn { width: 44px; height: 44px; }
+    .topbar .btn-primary { height: 44px; padding: 0 12px; flex: 1 1 0; justify-content: center; min-width: 0; }
+    .lbl-full { display: none; }
+    .lbl-short { display: inline; }
+    .search-wrap input { height: 44px; font-size: 16px; padding-left: 36px; }
+    .search-wrap .search-icon { left: 13px; }
+
+    .cat-bar { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 2px 0 6px; }
+    .cat-bar .cat-q, .cat-bar .cat-add { grid-column: 1 / -1; }
+    body[data-view="catalog"] .search-wrap { display: none; }
+    .cat-bar .cat-check { white-space: normal; line-height: 1.25; }
+    .cat-bar input[type=text], .cat-bar input[type=number], .cat-bar select { height: 44px; font-size: 16px; width: 100%; }
+    .cat-bar .cat-q input { padding-left: 38px; }
+    .cat-bar .cat-field .ic { left: 13px; }
+    .cat-bar .cat-check { min-height: 44px; font-size: 13px; }
+    .cat-bar .cat-add { margin: 2px 0 0; height: 46px; justify-content: center; order: 4; }
+    .catalog-grid { padding: 12px 0 24px; grid-template-columns: 1fr; gap: 14px; }
+    /* текст поля від 16 px: дрібніший iPhone збільшує при натисканні */
+    .field input, .field select, .field textarea, .add-task-form select, .add-task-form input { font-size: 16px; }
+    .catalog-actions .card-btn { width: 44px; height: 44px; }
+    .bottom-nav-item { font-size: 10px; gap: 4px; }
+    .bottom-nav-item .icon { display: inline-flex; font-size: 0; }
+    .bottom-nav-item .icon .ic { width: 21px; height: 21px; }
+  }
 </style>
 </head>
 <body>
+<svg xmlns="http://www.w3.org/2000/svg" style="display:none" aria-hidden="true">
+  <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></symbol>
+  <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2m-7.07-17.07 1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></symbol>
+  <symbol id="i-camera" viewBox="0 0 24 24"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></symbol>
+  <symbol id="i-user" viewBox="0 0 24 24"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></symbol>
+  <symbol id="i-pencil" viewBox="0 0 24 24"><path d="M21.17 6.81a1 1 0 0 0-3.99-3.99L3.84 16.17a2 2 0 0 0-.5.83l-1.32 4.35a.5.5 0 0 0 .62.62l4.35-1.32a2 2 0 0 0 .83-.5z"/><path d="m15 5 4 4"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2M10 11v6M14 11v6"/></symbol>
+  <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></symbol>
+  <symbol id="i-funnel" viewBox="0 0 24 24"><rect width="7" height="9" x="3" y="3" rx="1"/><rect width="7" height="5" x="14" y="3" rx="1"/><rect width="7" height="9" x="14" y="12" rx="1"/><rect width="7" height="5" x="3" y="16" rx="1"/></symbol>
+  <symbol id="i-bell" viewBox="0 0 24 24"><path d="M10.27 21a2 2 0 0 0 3.46 0M3.26 15.33A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.67C19.41 13.96 18 12.5 18 8A6 6 0 0 0 6 8c0 4.5-1.41 5.96-2.74 7.33"/></symbol>
+  <symbol id="i-bell-off" viewBox="0 0 24 24"><path d="M10.27 21a2 2 0 0 0 3.46 0M17 17H4a1 1 0 0 1-.74-1.67C4.59 13.96 6 12.5 6 8a6 6 0 0 1 .26-1.74M2 2l20 20M8.67 3.01A6 6 0 0 1 18 8c0 2.69.77 4.65 1.71 6.05"/></symbol>
+  <symbol id="i-target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></symbol>
+  <symbol id="i-house" viewBox="0 0 24 24"><path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .71-1.53l7-6a2 2 0 0 1 2.58 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
+  <symbol id="i-image" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.09-3.09a2 2 0 0 0-2.82 0L6 21"/></symbol>
+  <symbol id="i-chart" viewBox="0 0 24 24"><path d="M3 3v16a2 2 0 0 0 2 2h16"/><path d="m19 9-5 5-4-4-3 3"/></symbol>
+  <symbol id="i-archive" viewBox="0 0 24 24"><rect width="20" height="5" x="2" y="3" rx="1"/><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8M10 12h4"/></symbol>
+  <symbol id="i-megaphone" viewBox="0 0 24 24"><path d="m3 11 18-5v12L3 14v-3z"/><path d="M11.6 16.8a3 3 0 1 1-5.8-1.6"/></symbol>
+  <symbol id="i-users" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></symbol>
+  <symbol id="i-flag" viewBox="0 0 24 24"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1zM4 22v-7"/></symbol>
+  <symbol id="i-send" viewBox="0 0 24 24"><path d="M14.54 21.69a.5.5 0 0 0 .94-.03l6.5-19a.5.5 0 0 0-.64-.63l-19 6.5a.5.5 0 0 0-.02.93l7.93 3.18a2 2 0 0 1 1.11 1.11z"/><path d="m21.85 2.15-10.94 10.94"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></symbol>
+  <symbol id="i-logout" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></symbol>
+  <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.06 12.35a1 1 0 0 1 0-.7 10.75 10.75 0 0 1 19.88 0 1 1 0 0 1 0 .7 10.75 10.75 0 0 1-19.88 0"/><circle cx="12" cy="12" r="3"/></symbol>
+  <symbol id="i-inbox" viewBox="0 0 24 24"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></symbol>
+</svg>
 <div id="voice-toast"></div>
 <canvas id="confetti-canvas"></canvas>
 
@@ -1180,21 +1305,21 @@
     <img src="/assets/logo/logo-horizontal-white.svg" alt="Urban Estate Group" style="width:100%; max-width:198px; height:auto; display:block;">
   </div>
   <div class="sidebar-section">Навігація</div>
-  <div class="sidebar-item active" onclick="showView('board', this)"><span class="icon">📋</span> Воронка продажів<span class="nav-badge" id="nb-board"></span></div>
-  <div class="sidebar-item" onclick="showView('today', this)"><span class="icon">🔔</span> Завдання сьогодні<span class="nav-badge nav-badge-alert" id="nb-today"></span></div>
-  <div class="sidebar-item" onclick="showView('planner', this)"><span class="icon">🎯</span> Планер<span class="nav-badge nav-badge-alert" id="nb-planner"></span></div>
-  <div class="sidebar-item" onclick="showView('notask', this)"><span class="icon">🔕</span> Без завдань<span class="nav-badge" id="nb-notask"></span></div>
+  <div class="sidebar-item active" onclick="showView('board', this)"><span class="icon"><svg class="ic"><use href="#i-funnel"/></svg></span> Воронка продажів<span class="nav-badge" id="nb-board"></span></div>
+  <div class="sidebar-item" onclick="showView('today', this)"><span class="icon"><svg class="ic"><use href="#i-bell"/></svg></span> Завдання сьогодні<span class="nav-badge nav-badge-alert" id="nb-today"></span></div>
+  <div class="sidebar-item" onclick="showView('planner', this)"><span class="icon"><svg class="ic"><use href="#i-target"/></svg></span> Планер<span class="nav-badge nav-badge-alert" id="nb-planner"></span></div>
+  <div class="sidebar-item" onclick="showView('notask', this)"><span class="icon"><svg class="ic"><use href="#i-bell-off"/></svg></span> Без завдань<span class="nav-badge" id="nb-notask"></span></div>
   <div class="sidebar-section">Власники</div>
-  <div class="sidebar-item" onclick="showView('owners', this)"><span class="icon">🏠</span> Власники квартир<span class="nav-badge" id="nb-owners"></span></div>
-  <div class="sidebar-item" onclick="showView('catalog', this)"><span class="icon">📸</span> Каталог обʼєктів</div>
+  <div class="sidebar-item" onclick="showView('owners', this)"><span class="icon"><svg class="ic"><use href="#i-house"/></svg></span> Власники квартир<span class="nav-badge" id="nb-owners"></span></div>
+  <div class="sidebar-item" onclick="showView('catalog', this)"><span class="icon"><svg class="ic"><use href="#i-image"/></svg></span> Каталог обʼєктів</div>
   <div class="sidebar-section">Статистика</div>
-  <div class="sidebar-item" onclick="showView('stats', this)"><span class="icon">📈</span> Аналітика</div>
-  <div class="sidebar-item" onclick="showView('archive', this)"><span class="icon">📦</span> Архів клієнтів</div>
-  <div class="sidebar-item" onclick="showView('notifications', this)"><span class="icon">📣</span> Сповіщення<span class="nav-badge nav-badge-alert" id="nb-notifications"></span></div>
+  <div class="sidebar-item" onclick="showView('stats', this)"><span class="icon"><svg class="ic"><use href="#i-chart"/></svg></span> Аналітика</div>
+  <div class="sidebar-item" onclick="showView('archive', this)"><span class="icon"><svg class="ic"><use href="#i-archive"/></svg></span> Архів клієнтів</div>
+  <div class="sidebar-item" onclick="showView('notifications', this)"><span class="icon"><svg class="ic"><use href="#i-megaphone"/></svg></span> Сповіщення<span class="nav-badge nav-badge-alert" id="nb-notifications"></span></div>
   <div id="nav-managers" style="display:none;">
     <div class="sidebar-section">Адміністрування</div>
-    <div class="sidebar-item" onclick="showView('managers', this)"><span class="icon">👥</span> Менеджери</div>
-    <div class="sidebar-item" onclick="showView('plannerTeam', this)"><span class="icon">🏁</span> План команди</div>
+    <div class="sidebar-item" onclick="showView('managers', this)"><span class="icon"><svg class="ic"><use href="#i-users"/></svg></span> Менеджери</div>
+    <div class="sidebar-item" onclick="showView('plannerTeam', this)"><span class="icon"><svg class="ic"><use href="#i-flag"/></svg></span> План команди</div>
   </div>
   <div id="nav-manager-views" style="display:none;">
     <div class="sidebar-section">Перегляд менеджерів</div>
@@ -1202,9 +1327,9 @@
   </div>
   <div class="sidebar-bottom">
     <div style="padding:6px 11px 8px;font-size:11px;color:#ffffff;" id="current-user-name"></div>
-    <div class="sidebar-item" onclick="openTgSettings()"><span class="icon">✈️</span> Telegram сповіщення</div>
-    <div class="sidebar-item" onclick="exportData()"><span class="icon">💾</span> Експорт даних</div>
-    <div class="sidebar-item" onclick="logout()"><span class="icon">🚪</span> Вийти</div>
+    <div class="sidebar-item" onclick="openTgSettings()"><span class="icon"><svg class="ic"><use href="#i-send"/></svg></span> Telegram сповіщення</div>
+    <div class="sidebar-item" onclick="exportData()"><span class="icon"><svg class="ic"><use href="#i-download"/></svg></span> Експорт даних</div>
+    <div class="sidebar-item" onclick="logout()"><span class="icon"><svg class="ic"><use href="#i-logout"/></svg></span> Вийти</div>
 
   </div>
 </aside>
@@ -1212,11 +1337,11 @@
 
 <!-- MOBILE BOTTOM NAV -->
 <nav class="bottom-nav" id="bottom-nav">
-  <div class="bottom-nav-item" data-view="board" onclick="showView('board', null)"><span class="icon">📋</span><span>Дошка</span></div>
-  <div class="bottom-nav-item" data-view="today" onclick="showView('today', null)"><span class="icon">🔔</span><span>Сьогодні</span></div>
-  <div class="bottom-nav-item" data-view="owners" onclick="showView('owners', null)"><span class="icon">🏠</span><span>Власники</span></div>
-  <div class="bottom-nav-item" data-view="archive" onclick="showView('archive', null)"><span class="icon">📦</span><span>Архів</span></div>
-  <div class="bottom-nav-item" onclick="toggleSidebar()"><span class="icon">☰</span><span>Ще</span></div>
+  <div class="bottom-nav-item" data-view="board" onclick="showView('board', null)"><span class="icon"><svg class="ic"><use href="#i-funnel"/></svg></span><span>Дошка</span></div>
+  <div class="bottom-nav-item" data-view="today" onclick="showView('today', null)"><span class="icon"><svg class="ic"><use href="#i-bell"/></svg></span><span>Сьогодні</span></div>
+  <div class="bottom-nav-item" data-view="owners" onclick="showView('owners', null)"><span class="icon"><svg class="ic"><use href="#i-house"/></svg></span><span>Власники</span></div>
+  <div class="bottom-nav-item" data-view="archive" onclick="showView('archive', null)"><span class="icon"><svg class="ic"><use href="#i-archive"/></svg></span><span>Архів</span></div>
+  <div class="bottom-nav-item" onclick="toggleSidebar()"><span class="icon"><svg class="ic"><use href="#i-menu"/></svg></span><span>Ще</span></div>
 </nav>
 
 <!-- ЗВІТ ПІСЛЯ УГОДИ -->
@@ -1418,15 +1543,15 @@
 <div class="main">
   <!-- TOPBAR -->
   <div class="topbar">
-    <button class="hamburger-btn" onclick="toggleSidebar()">☰</button>
+    <button class="hamburger-btn" onclick="toggleSidebar()" aria-label="Меню"><svg class="ic"><use href="#i-menu"/></svg></button>
     <h1 id="page-title" style="display:none;">Воронка продажів</h1>
     <div class="search-wrap">
-      <span class="search-icon">🔍</span>
+      <span class="search-icon"><svg class="ic"><use href="#i-search"/></svg></span>
       <input type="text" id="search" placeholder="Пошук клієнтів..." oninput="renderAll()">
     </div>
-    <button class="theme-btn" id="theme-btn" onclick="toggleTheme()" title="Перемкнути тему">🌙</button>
-    <button class="btn btn-primary" onclick="openModal()">＋ Додати покупця</button>
-    <button class="btn btn-primary" onclick="openOwnerModal()">＋ Додати власника</button>
+    <button class="theme-btn" id="theme-btn" onclick="toggleTheme()" title="Перемкнути тему" aria-label="Перемкнути тему"><svg class="ic"><use href="#i-sun"/></svg></button>
+    <button class="btn btn-primary" onclick="openModal()"><svg class="ic"><use href="#i-plus"/></svg><span class="lbl-full">Додати покупця</span><span class="lbl-short">Покупець</span></button>
+    <button class="btn btn-primary" onclick="openOwnerModal()"><svg class="ic"><use href="#i-plus"/></svg><span class="lbl-full">Додати власника</span><span class="lbl-short">Власник</span></button>
   </div>
 
   <!-- BOARD -->
@@ -2825,6 +2950,9 @@ function closeSidebar() {
 }
 
 function showView(view, el) {
+  // Розділ на body: на телефоні в каталозі пошук клієнтів у шапці ховається, бо обʼєкти мають свій
+  // пошук, і два однакові поля одне під одним плутали (01.12.2026).
+  document.body.dataset.view = view;
   resetManagerPick();
   document.querySelectorAll('.sidebar-item').forEach(e => e.classList.remove('active'));
   if (el) el.classList.add('active');
@@ -3577,7 +3705,7 @@ async function loadManagerViewsList() {
       <div class="mgr-pick">
         <div class="sidebar-item" id="mgr-pick-btn" role="button" tabindex="0" aria-haspopup="listbox" aria-expanded="false"
              onclick="toggleManagerPick(event.detail === 0)" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();toggleManagerPick(true)}">
-          <span class="icon">👁</span> <span id="mgr-pick-label">Обрати менеджера</span><span class="caret" aria-hidden="true">▾</span>
+          <span class="icon"><svg class="ic"><use href="#i-eye"/></svg></span> <span id="mgr-pick-label">Обрати менеджера</span><span class="caret" aria-hidden="true">▾</span>
         </div>
       </div>`;
     wrap.style.display = '';
@@ -4057,40 +4185,61 @@ function renderCatalogGrid() {
   const staleCount = catalogCache.filter(o => o.staleDays > 0).length;
   const roomOptions = [...new Set(catalogCache.map(o => String(o.rooms || '')).filter(Boolean))].sort();
 
+  const gridHtml = (list.length === 0
+    ? `<div class="catalog-empty">${ic('inbox')}Немає обʼєктів за цими фільтрами</div>` : '')
+    + list.map(renderCatalogCard).join('');
+
+  // Панель фільтрів малюється один раз, далі оновлюється лише сітка. Перемальована на кожну
+  // літеру, вона забирала фокус з поля пошуку, і на телефоні клавіатура закривалась після
+  // першої літери (01.12.2026).
+  const bar = document.getElementById('cat-bar');
+  const grid = document.getElementById('catalog-grid');
+  if (bar && grid && boardWrap.contains(bar)) {
+    grid.innerHTML = gridHtml;
+    const stale = document.getElementById('cat-stale');
+    if (stale) {
+      stale.hidden = !(staleCount || f.staleOnly);
+      const n = stale.querySelector('.cat-stale-n');
+      if (n) n.textContent = staleCount;
+    }
+    return;
+  }
+
   const toolbar = `
-    <div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:16px 28px 4px;">
-      <input type="text" placeholder="🔍 Пошук (назва, адреса, район...)" value="${escHtml(f.q)}" oninput="setCatalogFilter('q', this.value)"
-        style="flex:1;min-width:180px;padding:7px 12px;background:var(--card-bg);border:1px solid var(--border-s);border-radius:var(--radius);color:var(--text);font-size:12px;font-family:inherit;outline:none;">
-      <select onchange="setCatalogFilter('propType', this.value)" style="padding:7px 10px;background:var(--card-bg);border:1px solid var(--border-s);border-radius:var(--radius);color:var(--text);font-size:12px;font-family:inherit;outline:none;">
+    <div class="cat-bar" id="cat-bar">
+      <label class="cat-field cat-q">${ic('search')}
+        <input type="text" placeholder="Пошук: назва, адреса, район" value="${escHtml(f.q)}" oninput="setCatalogFilter('q', this.value)" aria-label="Пошук обʼєктів" enterkeyhint="search">
+      </label>
+      <select onchange="setCatalogFilter('propType', this.value)" aria-label="Тип обʼєкта">
         <option value="">Тип: всі</option>
         ${['Квартира','Будинок','Комерція','Земля','Гараж','Інше'].map(t => `<option value="${t}" ${f.propType===t?'selected':''}>${t}</option>`).join('')}
       </select>
-      <select onchange="setCatalogFilter('rooms', this.value)" style="padding:7px 10px;background:var(--card-bg);border:1px solid var(--border-s);border-radius:var(--radius);color:var(--text);font-size:12px;font-family:inherit;outline:none;">
+      <select onchange="setCatalogFilter('rooms', this.value)" aria-label="Кількість кімнат">
         <option value="">Кімнат: всі</option>
         ${roomOptions.map(r => `<option value="${escHtml(r)}" ${f.rooms===r?'selected':''}>${escHtml(r)}</option>`).join('')}
       </select>
-      <input type="number" placeholder="Ціна від" value="${escHtml(f.priceMin)}" oninput="setCatalogFilter('priceMin', this.value)"
-        style="width:100px;padding:7px 10px;background:var(--card-bg);border:1px solid var(--border-s);border-radius:var(--radius);color:var(--text);font-size:12px;font-family:inherit;outline:none;">
-      <input type="number" placeholder="Ціна до" value="${escHtml(f.priceMax)}" oninput="setCatalogFilter('priceMax', this.value)"
-        style="width:100px;padding:7px 10px;background:var(--card-bg);border:1px solid var(--border-s);border-radius:var(--radius);color:var(--text);font-size:12px;font-family:inherit;outline:none;">
-      <select onchange="setCatalogSort(this.value)" style="padding:7px 10px;background:var(--card-bg);border:1px solid var(--border-s);border-radius:var(--radius);color:var(--text);font-size:12px;font-family:inherit;outline:none;">
+      <input type="number" inputmode="numeric" placeholder="Ціна від, $" value="${escHtml(f.priceMin)}" oninput="setCatalogFilter('priceMin', this.value)" aria-label="Ціна від">
+      <input type="number" inputmode="numeric" placeholder="Ціна до, $" value="${escHtml(f.priceMax)}" oninput="setCatalogFilter('priceMax', this.value)" aria-label="Ціна до">
+      <select class="cat-sort" onchange="setCatalogSort(this.value)" aria-label="Сортування">
         <option value="new" ${catalogSort==='new'?'selected':''}>Спочатку нові</option>
         <option value="price_asc" ${catalogSort==='price_asc'?'selected':''}>Ціна: від дешевших</option>
         <option value="price_desc" ${catalogSort==='price_desc'?'selected':''}>Ціна: від дорожчих</option>
       </select>
-      <label style="display:flex;align-items:center;gap:5px;font-size:11px;color:var(--text-m);cursor:pointer;white-space:nowrap;">
-        <input type="checkbox" ${f.showSold?'checked':''} onchange="toggleCatalogShowSold(this.checked)"> показати продані і зняті
+      <label class="cat-check">
+        <input type="checkbox" ${f.showSold?'checked':''} onchange="toggleCatalogShowSold(this.checked)"> <span class="lbl-full">Показати продані і зняті</span><span class="lbl-short">Продані і зняті</span>
       </label>
-      ${staleCount || f.staleOnly ? `<label class="catalog-stale-filter" style="display:flex;align-items:center;gap:5px;font-size:11px;cursor:pointer;white-space:nowrap;">
-        <input type="checkbox" ${f.staleOnly?'checked':''} onchange="toggleCatalogStaleOnly(this.checked)"> лише без руху · ${staleCount}
-      </label>` : ''}
-      <button class="btn btn-primary" style="margin-left:auto;white-space:nowrap;" onclick="openCatalogModal()">➕ Додати обʼєкт</button>
+      <label class="cat-check catalog-stale-filter" id="cat-stale" ${staleCount || f.staleOnly ? '' : 'hidden'}>
+        <input type="checkbox" ${f.staleOnly?'checked':''} onchange="toggleCatalogStaleOnly(this.checked)"> Лише без руху · <span class="cat-stale-n">${staleCount}</span>
+      </label>
+      <button class="btn btn-primary cat-add" onclick="openCatalogModal()">${ic('plus')}Додати обʼєкт</button>
     </div>`;
 
-  boardWrap.innerHTML = toolbar + `<div class="catalog-grid">
-    ${list.length === 0 ? `<div style="grid-column:1/-1;text-align:center;padding:60px;color:var(--text-m);font-size:14px;">📭 Немає обʼєктів за цими фільтрами</div>` : ''}
-    ${list.map(renderCatalogCard).join('')}
-  </div>`;
+  boardWrap.innerHTML = toolbar + `<div class="catalog-grid" id="catalog-grid">${gridHtml}</div>`;
+}
+
+// Лінійна іконка з набору в шапці сторінки (#i-<назва>).
+function ic(name, cls = 'ic') {
+  return `<svg class="${cls}"><use href="#i-${name}"/></svg>`;
 }
 
 // Catalog is a shared agency inventory — any authenticated manager or admin
@@ -4098,6 +4247,12 @@ function renderCatalogGrid() {
 // stays purely informational (who originally added it).
 function canEditCatalogItem(o) {
   return !!currentUser;
+}
+
+// Видалити може лише той, хто завів обʼєкт, або адмін; сервер перевіряє те саме
+// (Марко 01.12.2026: менеджери видаляли обʼєкти одне одного).
+function canDeleteCatalogItem(o) {
+  return !!currentUser && (currentUser.role === 'admin' || (o && o.createdById === currentUser.id));
 }
 
 function renderCatalogCard(o) {
@@ -4112,10 +4267,10 @@ function renderCatalogCard(o) {
   return `
     <div class="catalog-card${o.staleDays > 0 ? ' stale' : ''}" onclick="openCatalogDetail('${o.id}')">
       <div class="catalog-cover">
-        ${cover ? `<img src="${cover}" loading="lazy">` : `<div style="width:100%;height:100%;display:flex;align-items:center;justify-content:center;color:var(--text-m);font-size:28px;">🏠</div>`}
-        <div class="catalog-status" style="background:${st.color}22;color:${st.color};border-color:${st.color}55;">${st.label}</div>
+        ${cover ? `<img src="${cover}" loading="lazy">` : `<div style="width:100%;height:100%;display:flex;align-items:center;justify-content:center;color:var(--text-s);">${ic('image')}</div>`}
+        <div class="catalog-status" style="--st:${st.color};">${st.label}</div>
         ${priceLabel ? `<div class="catalog-price">${priceLabel}</div>` : ''}
-        ${photos.length ? `<div class="catalog-photocount">📷 ${photos.length}</div>` : ''}
+        ${photos.length ? `<div class="catalog-photocount">${ic('camera')}${photos.length}</div>` : ''}
         ${o.staleDays > 0 ? `<div class="catalog-stale">Без руху ${Number(o.staleDays)} дн.</div>` : ''}
       </div>
       <div class="catalog-body">
@@ -4123,12 +4278,12 @@ function renderCatalogCard(o) {
         ${specs ? `<div class="catalog-specs">${escHtml(specs)}</div>` : ''}
         ${addressLine ? `<div class="catalog-address">${escHtml(addressLine)}</div>` : ''}
         <div class="catalog-owner">
-          <span>👤 Відповідальний: <b>${escHtml(o.createdByName || '—')}</b></span>
+          <span>${ic('user')}Відповідальний: <b>${escHtml(o.createdByName || '—')}</b></span>
         </div>
         <div class="catalog-actions">
           ${editable ? `
-            <button class="card-btn" onclick="event.stopPropagation();openCatalogModal('${o.id}')" title="Редагувати">✏️</button>
-            <button class="card-btn del" onclick="event.stopPropagation();deleteCatalogItem('${o.id}')" title="Видалити">🗑️</button>
+            <button class="card-btn" onclick="event.stopPropagation();openCatalogModal('${o.id}')" title="Редагувати" aria-label="Редагувати">${ic('pencil')}</button>
+            ${canDeleteCatalogItem(o) ? `<button class="card-btn del" onclick="event.stopPropagation();deleteCatalogItem('${o.id}')" title="Видалити" aria-label="Видалити">${ic('trash')}</button>` : ''}
           ` : ''}
         </div>
       </div>
@@ -4199,21 +4354,21 @@ function renderCatalogDetail() {
       ${o.description ? `<div style="font-size:13px;line-height:1.7;color:var(--text-s);white-space:pre-wrap;margin-bottom:20px;">${escHtml(descText(o.description))}</div>` : ''}
 
       ${o.ownerName || o.ownerPhone ? `<div style="font-size:12px;color:var(--text-m);margin-bottom:14px;padding:12px 14px;background:var(--card-bg);border:1px solid var(--border);border-radius:6px;">
-        <b style="color:var(--text-s);">Власник (внутрішня інфо):</b> ${escHtml(o.ownerName || '')} ${o.ownerPhone ? '· 📞 ' + escHtml(o.ownerPhone) : ''}
+        <b style="color:var(--text-s);">Власник (внутрішня інфо):</b> ${escHtml(o.ownerName || '')} ${o.ownerPhone ? '· ' + escHtml(o.ownerPhone) : ''}
       </div>` : ''}
 
       <div style="display:flex;align-items:center;gap:10px;padding:12px 14px;background:var(--card-bg);border:1px solid var(--border);border-radius:6px;margin-bottom:20px;">
-        <span style="font-size:18px;">👤</span>
+        <span style="display:inline-flex;color:var(--text-s);">${ic('user')}</span>
         <span style="font-size:12px;color:var(--text-m);">Відповідальний менеджер:</span>
         <b style="font-size:13px;color:var(--text);">${escHtml(o.createdByName || '—')}</b>
       </div>
 
       <div style="display:flex;flex-wrap:wrap;gap:10px;">
-        <button class="btn btn-primary" onclick="shareCatalogItem('${o.id}')">🔗 Поділитися посиланням</button>
+        <button class="btn btn-primary" onclick="shareCatalogItem('${o.id}')">${ic('link')}Поділитися посиланням</button>
         ${/^https?:\/\//.test(o.siteLink || '') ? `<a class="btn btn-ghost" style="text-decoration:none;" href="${escHtml(o.siteLink).replace(/"/g, '&quot;')}" target="_blank" rel="noopener">Відкрити на сайті ↗</a>` : ''}
         ${editable ? `
-          <button class="btn btn-ghost" onclick="openCatalogModal('${o.id}')">✏️ Редагувати</button>
-          <button class="btn btn-ghost" style="color:#c05050;border-color:rgba(160,40,40,0.4);" onclick="deleteCatalogItem('${o.id}')">🗑️ Видалити</button>
+          <button class="btn btn-ghost" onclick="openCatalogModal('${o.id}')">${ic('pencil')}Редагувати</button>
+          ${canDeleteCatalogItem(o) ? `<button class="btn btn-ghost" style="color:#c05050;border-color:rgba(160,40,40,0.4);" onclick="deleteCatalogItem('${o.id}')">${ic('trash')}Видалити</button>` : ''}
         ` : ''}
       </div>
     </div>`;
@@ -6441,14 +6596,14 @@ function toggleTheme() {
   const next = isLight ? 'dark' : 'light';
   document.body.setAttribute('data-theme', next);
   localStorage.setItem('crm_theme', next);
-  document.getElementById('theme-btn').textContent = next === 'light' ? '🌙' : '☀️';
+  document.getElementById('theme-btn').innerHTML = `<svg class="ic"><use href="#i-${next === 'light' ? 'moon' : 'sun'}"/></svg>`;
 }
 
 (function initTheme() {
   const saved = localStorage.getItem('crm_theme') || 'dark';
   document.body.setAttribute('data-theme', saved);
   const btn = document.getElementById('theme-btn');
-  if (btn) btn.textContent = saved === 'light' ? '🌙' : '☀️';
+  if (btn) btn.innerHTML = `<svg class="ic"><use href="#i-${saved === 'light' ? 'moon' : 'sun'}"/></svg>`;
 })();
 
 // ═══════════════════════════════════════════

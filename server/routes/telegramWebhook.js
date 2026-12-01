@@ -1156,8 +1156,8 @@ function scheduleFlush(key, userId, settings) {
     try {
       // «Додати фото» з картки обʼєкта чекає саме цю пачку.
       if (await pult.handlePultPhotos(userId, settings, entry.fileIds)) return;
-      const draft = await objectDialog.getDraft(userId);
-      if (draft && !objectIntake.isTerminal(draft.step)) {
+      const draft = await objectDialog.getLiveDraft(userId);
+      if (draft) {
         await objectDialog.handlePhotos(userId, settings, entry.fileIds.slice(0, objectIntake.MAX_OBJECT_PHOTOS));
         return;
       }
@@ -1232,6 +1232,14 @@ router.post('/:userId', async (req, res) => {
     if (update.callback_query) {
       const cq = update.callback_query;
       if (String(cq.message?.chat?.id) !== String(s.chatId)) return;
+      // Кнопка поза обʼєктом кладе недороблений обʼєкт у чернетки: далі фото
+      // і текст ідуть туди, куди пішов менеджер (Марко 01.12.2026).
+      const paused = await objectDialog.pauseIfLeaving(userId, cq.data).catch(() => false);
+      const PAUSE_NOTE = 'обʼєкт, який ти заводив, лежить у чернетках';
+      const listCb = /^o:(mine|clients)$/.test(cq.data || '');
+      if (paused && !listCb) {
+        await sendTelegramMessage(s.token, s.chatId, `<i>${PAUSE_NOTE[0].toUpperCase() + PAUSE_NOTE.slice(1)}.</i>`).catch(() => {});
+      }
       if ((cq.data || '').startsWith('p:')) {
         pult.handlePultCallback(userId, s, cq.data, cq.id)
           .catch(err => console.error('handlePultCallback error:', err));
@@ -1243,7 +1251,7 @@ router.post('/:userId', async (req, res) => {
         return;
       }
       if ((cq.data || '').startsWith('o:')) {
-        objectDialog.handleCallback(userId, s, cq.data, cq.id)
+        objectDialog.handleCallback(userId, s, cq.data, cq.id, paused && listCb ? PAUSE_NOTE : '')
           .catch(err => console.error('objectDialog.handleCallback error:', err));
         return;
       }
@@ -1277,8 +1285,8 @@ router.post('/:userId', async (req, res) => {
         if (!userContent) return; // службові повідомлення (закріплення тощо) без відповіді
         // Голосове, файл, стікер: раніше бот мовчав. Під час додавання обʼєкта
         // відповідає крок діалогу, як на будь-яку незрозумілу відповідь.
-        const draft = await objectDialog.getDraft(userId);
-        if (draft && !objectIntake.isTerminal(draft.step)) {
+        const draft = await objectDialog.getLiveDraft(userId);
+        if (draft) {
           objectDialog.handleText(userId, s, msg.caption || '').catch(err => console.error('objectDialog.handleText error:', err));
           return;
         }
@@ -1295,8 +1303,8 @@ router.post('/:userId', async (req, res) => {
       }
 
       // A listing being entered owns the conversation until it ends.
-      const objectDraft = await objectDialog.getDraft(userId);
-      if (objectDraft && !objectIntake.isTerminal(objectDraft.step)) {
+      const objectDraft = await objectDialog.getLiveDraft(userId);
+      if (objectDraft) {
         objectDialog.handleText(userId, s, msg.text).catch(err => console.error('objectDialog.handleText error:', err));
         return;
       }

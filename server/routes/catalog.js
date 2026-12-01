@@ -5,11 +5,10 @@ const automations = require('../automations');
 
 const router = express.Router();
 
-// Shared property catalog — every manager and admin sees AND can manage the
-// same pool of listings (a real agency's shared inventory): any authenticated
-// manager or admin may edit/delete any item, not just whoever added it.
-// "responsible manager" (created_by) is kept purely as informational
-// provenance, shown on the card, with no access-control effect.
+// Shared property catalog — every manager and admin sees AND can edit the
+// same pool of listings (a real agency's shared inventory). Видалити обʼєкт може
+// лише той, хто його завів, або адмін (Марко 01.12.2026: менеджери видаляли
+// обʼєкти одне одного). У боті те саме правило вже діяло (pult.mayTouchObject).
 
 function priceNum(price) {
   const n = parseFloat(String(price ?? '').replace(/[^\d.]/g, ''));
@@ -104,6 +103,10 @@ router.put('/:id', async (req, res) => {
 });
 
 router.delete('/:id', async (req, res) => {
+  const { rows: found } = await pool.query('SELECT created_by FROM catalog_items WHERE id = $1', [req.params.id]);
+  if (found.length && req.user.role !== 'admin' && found[0].created_by !== req.user.id) {
+    return res.status(403).json({ error: 'Цей обʼєкт завів інший менеджер. Видалити його може він або адмін' });
+  }
   const { rows } = await pool.query('DELETE FROM catalog_items WHERE id = $1 RETURNING data', [req.params.id]);
   res.status(204).end();
   // Видалений у срм обʼєкт не лишається на вітрині сайту (16.11.2026).

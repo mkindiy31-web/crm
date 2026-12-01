@@ -143,21 +143,33 @@ async function syncPhotos(crmId, data) {
   if (mixed && !photos.every(p => isDataPhoto(p) || isSiteUrl(p))) return { ok: true, ids: null };
   const known = { ...(data.sitePhotos || {}) };
   const ids = [];
+  let added = 0;
+  // Номери вкладень пишуться в рядок ОДИН раз наприкінці (чи при збої, щоб повтор не слав
+  // уже прийняте). Запис після кожного фото переписував увесь рядок разом з усіма фото
+  // base64: 20 фото давали десятки мегабайт запису, і 01.12.2026 це заповнило том бази.
+  const remember = async () => {
+    if (!added) return;
+    await pool.query(
+      `UPDATE catalog_items SET data = data || jsonb_build_object('sitePhotos', $2::jsonb) WHERE id = $1`,
+      [crmId, JSON.stringify(known)]
+    );
+  };
   for (const p of photos) {
     if (mixed && isSiteUrl(p)) { ids.push(p); continue; }
     const key = photoKey(p);
     if (!known[key]) {
       const res = await postToSite(
         { crm_id: crmId, key, data: p.slice(p.indexOf(',') + 1) }, 'photo', PHOTO_TIMEOUT_MS);
-      if (!res.ok || !res.id) return { ok: false, permanent: res.permanent, error: res.error || 'фото без номера' };
+      if (!res.ok || !res.id) {
+        await remember();
+        return { ok: false, permanent: res.permanent, error: res.error || 'фото без номера' };
+      }
       known[key] = res.id;
-      await pool.query(
-        `UPDATE catalog_items SET data = data || jsonb_build_object('sitePhotos', $2::jsonb) WHERE id = $1`,
-        [crmId, JSON.stringify(known)]
-      );
+      added += 1;
     }
     ids.push(known[key]);
   }
+  await remember();
   return mixed ? { ok: true, ids: null, refs: ids } : { ok: true, ids };
 }
 

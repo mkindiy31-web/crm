@@ -84,12 +84,102 @@ function stepLabel(step) {
 
 // ── draft row ───────────────────────────────────────────────────────────────
 
+// Активна чернетка: та, що зараз веде розмову. Покладені на паузу (крок
+// `draft`) лежать у «Чернетках» і нічого не забирають (Марко 01.12.2026: скрін
+// клієнта ліг у фото покинутого обʼєкта).
 async function getDraft(userId) {
   const { rows } = await pool.query(
-    'SELECT * FROM pending_objects WHERE user_id = $1 ORDER BY created_at DESC LIMIT 1',
-    [userId]
+    `SELECT * FROM pending_objects WHERE user_id = $1 AND step <> ALL($2)
+     ORDER BY updated_at DESC LIMIT 1`,
+    [userId, oi.TERMINAL]
   );
   return rows[0] || null;
+}
+
+// Скільки хвилин обʼєкт чекає відповіді, поки сам не ляже в чернетки.
+const IDLE_PAUSE_MIN = 30;
+
+// Активна чернетка для вхідного фото чи тексту. Якщо в неї давно ніхто не писав,
+// вона лягає в чернетки, а фото чи текст іде далі звичайним шляхом.
+async function getLiveDraft(userId) {
+  const d = await getDraft(userId);
+  if (!d) return null;
+  const idle = (Date.now() - new Date(d.updated_at || d.created_at || Date.now()).getTime()) / 60000;
+  if (idle >= IDLE_PAUSE_MIN) { await pauseDraft(d); return null; }
+  return d;
+}
+
+async function pauseDraft(d) {
+  const data = { ...(d.item_data || {}), _resume: d.step === 'edit' ? 'confirm' : d.step };
+  await pool.query(
+    'UPDATE pending_objects SET item_data = $1, step = $2, edit_field = NULL, updated_at = now() WHERE id = $3',
+    [data, 'draft', d.id]);
+}
+
+// Кнопка поза обʼєктом (Мої клієнти, Задачі на день, картка, заявка) кладе
+// активний обʼєкт у чернетки. true, коли так сталося.
+const DIALOG_MENU = new Set(['mine', 'clients', 'today']);
+async function pauseIfLeaving(userId, data) {
+  const m = /^o:([^:]+)/.exec(String(data || ''));
+  if (m && !DIALOG_MENU.has(m[1])) return false;
+  const d = await getDraft(userId);
+  if (!d) return false;
+  await pauseDraft(d);
+  return true;
+}
+
+async function pausedDrafts(userId) {
+  const { rows } = await pool.query(
+    `SELECT * FROM pending_objects WHERE user_id = $1 AND step = 'draft' ORDER BY updated_at DESC`, [userId]);
+  return rows;
+}
+
+const STEP_NAMES = {
+  photos: 'Головне фото', morePhotos: 'Решта фото', title: 'Заголовок', type: 'Тип',
+  purpose: 'Продаж чи оренда', district: 'Район', condition: 'Стан', specs: 'Цифри',
+  description: 'Опис', owner: 'Власник', confirm: 'Підтвердження',
+};
+
+function draftName(d) {
+  const i = d.item_data || {};
+  if (i.title) return shorten(i.title, 40);
+  const bits = [i.propType, i.district].filter(Boolean).join(', ');
+  return bits ? `${bits}, без назви` : 'Обʼєкт без назви';
+}
+
+const DRAFTS_SHOWN = 10;
+async function showDrafts(s, userId) {
+  const list = await pausedDrafts(userId);
+  if (!list.length) {
+    return sendTelegramKeyboard(s.token, s.chatId, 'Недороблених обʼєктів немає.',
+      [[{ text: 'Назад до обʼєктів', callback_data: 'o:mine' }]]);
+  }
+  const shown = list.slice(0, DRAFTS_SHOWN);
+  const lines = ['Недороблені обʼєкти:', ''];
+  for (const d of shown) {
+    const i = d.item_data || {};
+    lines.push(`<b>${esc(draftName(d))}</b>`);
+    lines.push(`зупинився на кроці «${STEP_NAMES[i._resume] || 'Підтвердження'}», фото ${(i.photos || []).length}`);
+    lines.push('');
+  }
+  if (list.length > shown.length) lines.push(`Показано ${shown.length} з ${list.length}, найновіші.`);
+  const rows = shown.map(d => [{ text: draftName(d), callback_data: `o:rs:${d.id}` }]);
+  rows.push([{ text: 'Назад до обʼєктів', callback_data: 'o:mine' }]);
+  return sendTelegramKeyboard(s.token, s.chatId, lines.join('\n').trim(), rows);
+}
+
+async function resumeDraft(s, userId, id) {
+  const { rows } = await pool.query(
+    `SELECT * FROM pending_objects WHERE id = $1 AND user_id = $2 AND step = 'draft'`, [id, userId]);
+  const d = rows[0];
+  if (!d) return showDrafts(s, userId);
+  const active = await getDraft(userId);
+  if (active) await pauseDraft(active);
+  const data = { ...(d.item_data || {}) };
+  const step = oi.STEPS.includes(data._resume) ? data._resume : 'confirm';
+  delete data._resume;
+  await saveDraft(d.id, data, step, null);
+  return prompt(s, { ...d, item_data: data, step, edit_field: null }, `Продовжую «${esc(draftName(d))}».\n\n`);
 }
 
 async function createDraft(userId) {
@@ -273,6 +363,13 @@ async function startObject(userId, s) {
       'У тебе вже є незакінчений обʼєкт. Продовжити його чи почати новий?',
       [[{ text: 'Продовжити', callback_data: 'o:cont' }, { text: 'Почати новий', callback_data: 'o:new' }]]);
   }
+  const paused = await pausedDrafts(userId);
+  if (paused.length) {
+    const n = paused.length;
+    return sendTelegramKeyboard(s.token, s.chatId,
+      `У тебе ${n} ${n === 1 ? 'недороблений обʼєкт' : n < 5 ? 'недороблені обʼєкти' : 'недороблених обʼєктів'}. Продовжити ${n === 1 ? 'його' : 'один з них'} чи почати новий?`,
+      [[{ text: `Чернетки · ${n}`, callback_data: 'o:drafts' }], [{ text: 'Почати новий', callback_data: 'o:fresh' }]]);
+  }
   const draft = await createDraft(userId);
   return prompt(s, draft);
 }
@@ -378,7 +475,7 @@ async function handleText(userId, s, text) {
   return true;
 }
 
-async function handleCallback(userId, s, data, cqId) {
+async function handleCallback(userId, s, data, cqId, note = '') {
   const ack = (text) => answerCallbackQuery(s.token, cqId, text).catch(() => {});
   const parts = data.split(':');
   const action = parts[1];
@@ -389,21 +486,35 @@ async function handleCallback(userId, s, data, cqId) {
   if (action === 'mine' || action === 'clients' || action === 'today') {
     await ack();
     const pult = require('./../pult');
-    if (action === 'mine') await pult.showObjects(userId, s);
-    else if (action === 'clients') await pult.showClients(userId, s);
+    if (action === 'mine') await pult.showObjects(userId, s, note);
+    else if (action === 'clients') await pult.showClients(userId, s, note);
     else await require('../telegram').sendDayBrief(pool, userId, s);
+    return true;
+  }
+  if (action === 'drafts') { await ack(); await showDrafts(s, userId); return true; }
+  if (action === 'rs') { await ack(); await resumeDraft(s, userId, arg); return true; }
+  if (action === 'fresh') {
+    await ack();
+    const active = await getDraft(userId);
+    if (active) await pauseDraft(active);
+    await prompt(s, await createDraft(userId));
     return true;
   }
 
   const draft = await getDraft(userId);
-  if (!draft) { await ack('Чернетки вже немає'); return true; }
+  if (!draft) {
+    await ack('Цей обʼєкт у чернетках');
+    await showDrafts(s, userId);
+    return true;
+  }
   const item = draft.item_data || {};
 
   if (action === 'cont') { await ack(); await prompt(s, draft); return true; }
 
   if (action === 'new') {
     await ack();
-    await dropDraft(draft.id);
+    // Старий не губиться: лягає в чернетки, звідти його можна продовжити.
+    await pauseDraft(draft);
     const fresh = await createDraft(userId);
     await prompt(s, fresh);
     return true;
@@ -502,9 +613,10 @@ async function handleCallback(userId, s, data, cqId) {
 
   if (action === 'drf') {
     await ack('Лишив чернеткою');
-    await saveDraft(draft.id, item, 'draft', null);
-    await sendTelegramMessage(s.token, s.chatId,
-      'Лишив чернеткою. Напиши «обʼєкт», щоб продовжити з того самого місця.');
+    await pauseDraft({ ...draft, item_data: item, step: 'confirm' });
+    await sendTelegramKeyboard(s.token, s.chatId,
+      'Лишив чернеткою. Продовжиш з «Мої обʼєкти», кнопка «Чернетки».',
+      [[{ text: 'Чернетки', callback_data: 'o:drafts' }, { text: 'Мої обʼєкти', callback_data: 'o:mine' }]]);
     return true;
   }
 
@@ -528,6 +640,11 @@ module.exports = {
   handleText,
   handleCallback,
   getDraft,
+  getLiveDraft,
+  pauseDraft,
+  pauseIfLeaving,
+  pausedDrafts,
+  showDrafts,
   createDraft,
   saveDraft,
   dropDraft,

@@ -101,7 +101,8 @@ function objectButton(row) {
 function objectsRows(list) {
   const rows = list.items.slice(0, SHOWN).map(r => [objectButton(r)]);
   if (list.total > SHOWN) rows.push([{ text: `Показати всі ${list.total}`, callback_data: 'p:o-all' }]);
-  rows.push([{ text: 'Закрити', callback_data: 'p:close' }]);
+  const close = { text: 'Закрити', callback_data: 'p:close' };
+  rows.push(list.drafts ? [{ text: `Чернетки · ${list.drafts}`, callback_data: 'o:drafts' }, close] : [close]);
   return rows;
 }
 
@@ -161,12 +162,15 @@ function objectCardRows(row) {
 // ── clients ─────────────────────────────────────────────────────────────────
 
 async function myClients(userId) {
-  const { rows } = await pool.query(
+  const { rows: all } = await pool.query(
     `SELECT id, manager_id, data, updated_at FROM clients
      WHERE manager_id = $1 AND archived_at IS NULL
      ORDER BY updated_at DESC`,
     [userId]
   );
+  // Закрита угода дзвінків і змін не потребує: у списку бота її немає (Марко
+  // 01.12.2026). У срм такі клієнти лишаються як були.
+  const rows = all.filter(r => Number((r.data || {}).stage) !== DEAL_STAGE_ID);
   const today = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Kyiv' });
   // Дії потребує задача на сьогодні чи прострочена, а також новий лід без
   // жодної задачі: заявку взяли, а дзвінка ще не поставили.
@@ -368,15 +372,58 @@ async function saveObject(row, data) {
   siteSync.pushListing(row.id, data).catch(err => console.error('pult: site push failed:', err));
 }
 
-async function showObjects(userId, s) {
-  await refreshStaleTerm();
-  const list = await myObjects(userId);
-  return sendTelegramKeyboard(s.token, s.chatId, objectsText(list), objectsRows(list));
+async function draftCount(userId) {
+  const { rows } = await pool.query(
+    `SELECT count(*)::int n FROM pending_objects WHERE user_id = $1 AND step = 'draft'`, [userId]);
+  return rows[0].n;
 }
 
-async function showClients(userId, s) {
+// note: рядок дрібним під списком, коли обʼєкт щойно ліг у чернетки.
+async function showObjects(userId, s, note = '') {
+  await refreshStaleTerm();
+  const list = await myObjects(userId);
+  list.drafts = await draftCount(userId);
+  const text = objectsText(list) + (note ? `\n<i>${esc(note)}</i>` : '');
+  return sendTelegramKeyboard(s.token, s.chatId, text, objectsRows(list));
+}
+
+async function showClients(userId, s, note = '') {
   const list = await myClients(userId);
-  return sendTelegramKeyboard(s.token, s.chatId, clientsText(list), clientsRows(list));
+  const text = clientsText(list) + (note ? `\n<i>${esc(note)}</i>` : '');
+  return sendTelegramKeyboard(s.token, s.chatId, text, clientsRows(list));
+}
+
+// Повний список сторінками, з кнопками-номерами під ним: дотик відкриває
+// картку (Марко 01.12.2026: восьмого клієнта з текстового списку не відкрити).
+const ALL_PAGE = 20;
+function allListMessage(list, isObjects, page) {
+  const pages = Math.max(1, Math.ceil(list.items.length / ALL_PAGE));
+  const p = Math.min(Math.max(0, page || 0), pages - 1);
+  const from = p * ALL_PAGE;
+  const part = list.items.slice(from, from + ALL_PAGE);
+  const lines = part.map((r, k) => {
+    const n = from + k + 1;
+    if (isObjects) {
+      const o = objectLine(r);
+      return `${n}. ${o.head} ${o.price}, ${o.status}`;
+    }
+    const c = clientLine(r, list.today);
+    return `${n}. ${c.name}${c.want ? ' (' + c.want + ')' : ''} ${c.task ? c.task.type + ', ' + c.task.when : c.stage}`;
+  });
+  if (!lines.length) return { text: 'Порожньо', rows: [[{ text: 'Закрити', callback_data: 'p:close' }]] };
+  const text = esc(lines.join('\n')) + `\n<i>тисни номер, щоб відкрити ${isObjects ? 'обʼєкт' : 'картку'}</i>`;
+  const rows = [];
+  for (let k = 0; k < part.length; k += 5) {
+    rows.push(part.slice(k, k + 5).map((r, j) => ({
+      text: String(from + k + j + 1), callback_data: `p:${isObjects ? 'o' : 'c'}:${r.id}` })));
+  }
+  const nav = [];
+  const kind = isObjects ? 'o-all' : 'c-all';
+  if (p > 0) nav.push({ text: `‹ ${from - ALL_PAGE + 1}-${from}`, callback_data: `p:${kind}:${p - 1}` });
+  if (p < pages - 1) nav.push({ text: `${from + ALL_PAGE + 1}-${Math.min(list.items.length, from + 2 * ALL_PAGE)} ›`, callback_data: `p:${kind}:${p + 1}` });
+  if (nav.length) rows.push(nav);
+  rows.push([{ text: 'Закрити', callback_data: 'p:close' }]);
+  return { text, rows };
 }
 
 async function handlePultCallback(userId, s, data, cqId) {
@@ -412,16 +459,8 @@ async function handlePultCallback(userId, s, data, cqId) {
     await ack();
     const isObjects = action === 'o-all';
     const list = isObjects ? await myObjects(userId) : await myClients(userId);
-    const lines = list.items.map((r, i) => {
-      if (isObjects) {
-        const o = objectLine(r);
-        return `${i + 1}. ${o.head} ${o.price}, ${o.status}`;
-      }
-      const c = clientLine(r, list.today);
-      return `${i + 1}. ${c.name}${c.want ? ' (' + c.want + ')' : ''} ${c.task ? c.task.type + ', ' + c.task.when : c.stage}`;
-    });
-    await sendTelegramKeyboard(s.token, s.chatId, esc(lines.join('\n')) || 'Порожньо',
-      [[{ text: 'Закрити', callback_data: 'p:close' }]]);
+    const m = allListMessage(list, isObjects, parseInt(id, 10) || 0);
+    await sendTelegramKeyboard(s.token, s.chatId, m.text, m.rows);
     return true;
   }
 
@@ -1271,9 +1310,11 @@ async function handlePultPhotos(userId, s, fileIds) {
   if (card && card.waiting === 'card') {
     if (Date.now() - new Date(card.updated_at).getTime() > PHOTO_WAIT_MS) { await clearWaiting(userId); return false; }
     // Почата чернетка обʼєкта важливіша за картку, з якої менеджер пішов «Додати обʼєкт».
-    const { rows: dr } = await pool.query('SELECT step FROM pending_objects WHERE user_id = $1 LIMIT 1', [userId]);
-    const { isTerminal } = require('./objectIntake');
-    if (dr.length && !isTerminal(dr[0].step)) return false;
+    // Чернетки на паузі не рахуються: важить лише та, що зараз веде розмову.
+    const { TERMINAL } = require('./objectIntake');
+    const { rows: dr } = await pool.query(
+      'SELECT 1 FROM pending_objects WHERE user_id = $1 AND step <> ALL($2) LIMIT 1', [userId, TERMINAL]);
+    if (dr.length) return false;
     const row = await objectCard(card.target);
     if (!row) { await clearWaiting(userId); return false; }
     await setWaiting(userId, 'album', `${row.id}|${fileIds.join(',')}`);
@@ -1447,6 +1488,10 @@ function kyivPlusMinutes(minutes) {
     time: `${String(Math.floor(rest / 60)).padStart(2, '0')}:${String(rest % 60).padStart(2, '0')}` };
 }
 
+// Місяць словом за основою: «грудня», «грудень», «груд». Порядок як у році.
+const MONTH_WORDS = ['січ', 'лют', 'берез', 'квіт', 'трав', 'черв', 'лип', 'серп', 'верес', 'жовт', 'листопад', 'груд']
+  .map(src => ({ src }));
+
 // «понеділок» містить «неділ», тому неділя лише без «по» перед нею.
 const WEEKDAYS = [/(?<!по)неділ/iu, /понеділ/iu, /вівтор/iu, /серед/iu, /четвер/iu, /п[ʼ'’]?ятниц/iu, /субот/iu];
 
@@ -1466,7 +1511,17 @@ function parseWhen(text) {
 
   // Дата шукається ПЕРШОЮ і вирізається з рядка. Інакше «12.11 10:30» віддає
   // час «12:11»: той самий роздільник, і регекс часу хапає дату.
-  const dm = t.match(/(?<![\d.])(\d{1,2})[.\/](\d{1,2})(?![\d.])/);
+  // Рік необовʼязковий: «18.12», «18.12.2026», «18.12.26»; місяць і словом:
+  // «18 грудня» (Марко 01.12.2026: без цього дата з роком і словом не бралась,
+  // а «18 грудня о 12:00» ставило задачу на сьогодні).
+  let dm = t.match(/(?<![\d.])(\d{1,2})[.\/](\d{1,2})(?:[.\/](\d{4}|\d{2}))?(?![\d.])/);
+  if (!dm) {
+    const word = t.match(new RegExp('(?<![\\p{L}\\d])(\\d{1,2})\\s+(' + MONTH_WORDS.map(m => m.src).join('|') + ')\\p{L}*(?:\\s+(\\d{4}))?', 'iu'));
+    if (word) {
+      const mi = MONTH_WORDS.findIndex(m => new RegExp('^' + m.src, 'iu').test(word[2]));
+      dm = [word[0], word[1], String(mi + 1), word[3]];
+    }
+  }
   const rest = dm ? t.replace(dm[0], ' ') : t;
 
   const time = (rest.match(/(?<![\d:.])([01]?\d|2[0-3])[:.]([0-5]\d)(?![\d:.])/) || [])[0];
@@ -1475,11 +1530,14 @@ function parseWhen(text) {
   if (dm) {
     const day = Number(dm[1]), month = Number(dm[2]);
     if (month < 1 || month > 12 || day < 1 || day > 31) return null;
-    let year = Number(now.date.slice(0, 4));
+    const given = dm[3] ? Number(dm[3].length === 2 ? '20' + dm[3] : dm[3]) : null;
+    let year = given || Number(now.date.slice(0, 4));
     let iso = `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+    // 31.02 і подібне: такої дати немає, краще перепитати, ніж поставити 3 березня.
+    if (new Date(iso + 'T00:00:00Z').toISOString().slice(0, 10) !== iso) return null;
     // «05.01» у листопаді це січень наступного року; «12.11» у листопаді це минуле,
-    // і бот так і скаже, а не перекине на рік уперед.
-    if ((new Date(now.date) - new Date(iso)) / 86400000 > 90) iso = `${year + 1}` + iso.slice(4);
+    // і бот так і скаже, а не перекине на рік уперед. Рік, написаний явно, не чіпається.
+    if (!given && (new Date(now.date) - new Date(iso)) / 86400000 > 90) iso = `${year + 1}` + iso.slice(4);
     return { date: iso, time: normTime };
   }
   if (/післязавтра/iu.test(t)) return { date: addDays(now.date, 2), time: normTime };
@@ -1489,7 +1547,10 @@ function parseWhen(text) {
     const todayWd = new Date(now.date + 'T00:00:00Z').getUTCDay();
     return { date: addDays(now.date, ((wd - todayWd + 7) % 7) || 7), time: normTime };
   }
-  if (/сьогодні/iu.test(t) || normTime) return { date: now.date, time: normTime };
+  if (/сьогодні/iu.test(t)) return { date: now.date, time: normTime };
+  // Самий час без дати це сьогодні. Але коли поруч ще число («18-го о 12:00»),
+  // дату бот не розібрав, і ставити на сьогодні мовчки не можна: хай перепитає.
+  if (normTime && !/\d/.test(rest.replace(time, ' '))) return { date: now.date, time: normTime };
   return null;
 }
 
@@ -1529,7 +1590,7 @@ module.exports = {
   mayTouchObject, parseWhen, pastReason, dativeName, kyivNow,
   SHOWN, STALE_DAYS,
   money, daysSince, esc,
-  myObjects, objectLine, objectsText, objectsRows, objectButton, objectCard, objectCardText, objectCardRows,
+  myObjects, objectLine, objectsText, objectsRows, allListMessage, objectButton, objectCard, objectCardText, objectCardRows,
   myClients, clientLine, clientsText, clientsRows, clientCard, clientCardText, clientCardRows,
   nextTask, matchFor,
   setWaiting, getWaiting, clearWaiting, refreshStaleTerm,

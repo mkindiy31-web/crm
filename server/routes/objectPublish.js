@@ -72,6 +72,7 @@ async function publishDraft(userId, s, draft) {
   }
   const got = await photosFromTelegram(s.token, raw.photos || []);
   const data = { ...raw, photos: got.photos };
+  delete data._resume; // службова мітка чернетки, у срм і на сайт не йде
 
   const item = {
     ...data,
