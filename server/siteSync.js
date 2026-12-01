@@ -136,41 +136,60 @@ function isSiteUrl(p) {
 async function syncPhotos(crmId, data) {
   const photos = Array.isArray(data.photos) ? data.photos : [];
   if (!photos.length) return { ok: true, ids: null };
-  // Обʼєкт із сайту несе фото адресами медіатеки. Нові, додані в срм, вантажаться як завжди,
-  // а адреси сайт сам перекладає на свої вкладення (поле photoRefs). Інакше додане чи
-  // видалене в срм фото на сайт не доходило (16.11.2026).
-  const mixed = !photos.every(isDataPhoto);
-  if (mixed && !photos.every(p => isDataPhoto(p) || isSiteUrl(p))) return { ok: true, ids: null };
-  const known = { ...(data.sitePhotos || {}) };
-  const ids = [];
-  let added = 0;
-  // Номери вкладень пишуться в рядок ОДИН раз наприкінці (чи при збої, щоб повтор не слав
-  // уже прийняте). Запис після кожного фото переписував увесь рядок разом з усіма фото
-  // base64: 20 фото давали десятки мегабайт запису, і 01.12.2026 це заповнило том бази.
-  const remember = async () => {
-    if (!added) return;
-    await pool.query(
-      `UPDATE catalog_items SET data = data || jsonb_build_object('sitePhotos', $2::jsonb) WHERE id = $1`,
-      [crmId, JSON.stringify(known)]
-    );
-  };
+  if (!photos.every(p => isDataPhoto(p) || isSiteUrl(p))) return { ok: true, ids: null };
+  // Кожне фото йде на сайт за адресою медіатеки (refs), сайт сам перекладає адреси й номери
+  // на свої вкладення. Фото base64 спершу шукається на сайті за ключем без самого файла:
+  // уже прийняте сайт віддає адресою, і повторно не вантажиться.
+  const refs = [];
+  const urlByMd5 = {};
   for (const p of photos) {
-    if (mixed && isSiteUrl(p)) { ids.push(p); continue; }
+    if (isSiteUrl(p)) { refs.push(p); continue; }
     const key = photoKey(p);
-    if (!known[key]) {
-      const res = await postToSite(
-        { crm_id: crmId, key, data: p.slice(p.indexOf(',') + 1) }, 'photo', PHOTO_TIMEOUT_MS);
-      if (!res.ok || !res.id) {
-        await remember();
-        return { ok: false, permanent: res.permanent, error: res.error || 'фото без номера' };
-      }
-      known[key] = res.id;
-      added += 1;
+    let res = await postToSite({ crm_id: crmId, key }, 'photo', PHOTO_TIMEOUT_MS);
+    if (!res.ok && res.permanent && /^HTTP 404/.test(res.error || '')) {
+      res = await postToSite({ crm_id: crmId, key, data: p.slice(p.indexOf(',') + 1) }, 'photo', PHOTO_TIMEOUT_MS);
     }
-    ids.push(known[key]);
+    if (!res.ok || !res.id) return { ok: false, permanent: res.permanent, error: res.error || 'фото без номера' };
+    refs.push(isSiteUrl(res.url) ? res.url : res.id);
+    if (isSiteUrl(res.url)) urlByMd5[md5(p)] = res.url;
   }
-  await remember();
-  return mixed ? { ok: true, ids: null, refs: ids } : { ok: true, ids };
+  await keepSiteUrls(crmId, urlByMd5);
+  return { ok: true, ids: null, refs };
+}
+
+// Фото, яке вже лежить у медіатеці сайту, у срм зберігається адресою, а не base64. Інакше
+// кожна зміна обʼєкта переписувала б у базі всі його фото: 01.12.2026 обʼєкт з 29 фото
+// за кілька записів заповнив том бази. Заміна йде на місці за відбитком фото, тож порядок
+// і фото, додані тим часом у срм, лишаються як є.
+async function keepSiteUrls(crmId, urlByMd5) {
+  if (!Object.keys(urlByMd5).length) return;
+  await pool.query(
+    `UPDATE catalog_items SET data = jsonb_set(data, '{photos}', (
+       SELECT coalesce(jsonb_agg(to_jsonb(coalesce($2::jsonb ->> md5(t.p), t.p)) ORDER BY t.ord), '[]'::jsonb)
+       FROM jsonb_array_elements_text(data->'photos') WITH ORDINALITY AS t(p, ord))) - 'sitePhotos'
+     WHERE id = $1 AND jsonb_typeof(data->'photos') = 'array'`,
+    [crmId, JSON.stringify(urlByMd5)]
+  );
+}
+
+// Перенесення наявних обʼєктів (01.12.2026): фото base64, яке сайт уже прийняв, стає адресою.
+// Лише пошук за ключем, без вивантаження: чого на сайті немає, лишається як було.
+async function storedPhotosToSiteUrls(crmId, data) {
+  const photos = Array.isArray(data.photos) ? data.photos : [];
+  const urlByMd5 = {};
+  let missing = 0;
+  for (const p of photos) {
+    if (!isDataPhoto(p)) continue;
+    const res = await postToSite({ crm_id: crmId, key: photoKey(p) }, 'photo', PHOTO_TIMEOUT_MS);
+    if (res.ok && isSiteUrl(res.url)) urlByMd5[md5(p)] = res.url;
+    else missing += 1;
+  }
+  await keepSiteUrls(crmId, urlByMd5);
+  return { converted: Object.keys(urlByMd5).length, missing };
+}
+
+function md5(p) {
+  return crypto.createHash('md5').update(p).digest('hex');
 }
 
 // Логін менеджера (прізвище): сайт ставить його автором запису.
@@ -268,4 +287,4 @@ async function drain(limit = 20) {
   return { sent, pending, failed };
 }
 
-module.exports = { pushListing, withdrawListing, waitsForPhotos, drain, toSitePayload, siteIdOf, siteLinkOf, siteConfigured, syncPhotos, isDataPhoto, BACKOFF };
+module.exports = { pushListing, withdrawListing, waitsForPhotos, drain, toSitePayload, siteIdOf, siteLinkOf, siteConfigured, syncPhotos, storedPhotosToSiteUrls, isDataPhoto, BACKOFF };
