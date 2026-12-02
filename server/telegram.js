@@ -86,6 +86,38 @@ async function sendTelegramKeyboard(token, chatId, text, rows) {
   }
 }
 
+async function callBot(token, method, body) {
+  try {
+    const r = await fetch(`${API}/bot${token}/${method}`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    });
+    return r.ok;
+  } catch {
+    return false;
+  }
+}
+
+// «Закрити» і «Приховати»: повідомлення зникає з чату. Старше за 48 годин Telegram
+// видаляти не дає, тоді знімаються кнопки, щоб натиск завжди було видно.
+// Подвійний дотик ділить одну відповідь: другий не скаже «не вдалося» про вже закрите.
+const removing = new Map(); // чат:повідомлення -> обіцянка результату
+const REMOVE_MEMORY_MS = 60000;
+function removeMessage(token, chatId, messageId) {
+  if (!token || !chatId || !messageId) return Promise.resolve(false);
+  const key = `${chatId}:${messageId}`;
+  if (removing.has(key)) return removing.get(key);
+  const work = (async () => {
+    if (await callBot(token, 'deleteMessage', { chat_id: chatId, message_id: messageId })) return true;
+    const ok = await callBot(token, 'editMessageReplyMarkup', {
+      chat_id: chatId, message_id: messageId, reply_markup: { inline_keyboard: [] } });
+    if (!ok) removing.delete(key); // невдачу можна повторити
+    return ok;
+  })();
+  removing.set(key, work);
+  setTimeout(() => removing.delete(key), REMOVE_MEMORY_MS).unref();
+  return work;
+}
+
 // Dismisses the little loading spinner Telegram shows on an inline button
 // after it's tapped — required on every callback_query, even just to hide it
 // with no visible toast. `showAlert` pops the text as a blocking popup instead
@@ -564,7 +596,7 @@ module.exports = {
   sendTelegramDocument,
   sendTelegramPhoto,
   sendTelegramMessage,
-  sendTelegramKeyboard,
+  sendTelegramKeyboard, removeMessage,
   answerCallbackQuery,
   checkAndNotifyAll,
   checkAndSendDailyDigest,

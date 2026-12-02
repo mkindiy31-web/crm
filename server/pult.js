@@ -11,7 +11,7 @@ const { STAGES, DEAL_STAGE_ID, commissionOf } = require('./stages');
 const { addHistory, appendNote, stageLabel, dateUA, timeUA, objectStatusLabel, roomsLabel, areaLabel, genitiveName, firstNameOf, isFemaleName, accusativeFirst, phoneLabel } = require('./cardFormat');
 const { normalizePhone } = require('./phone');
 const siteSync = require('./siteSync');
-const { sendTelegramMessage, sendTelegramKeyboard, sendTelegramPhoto, answerCallbackQuery, taskWord, crmLink, taskWhenWord } = require('./telegram');
+const { sendTelegramMessage, sendTelegramKeyboard, sendTelegramPhoto, removeMessage, answerCallbackQuery, taskWord, crmLink, taskWhenWord } = require('./telegram');
 const crypto = require('crypto');
 
 const SHOWN = 3;            // три позиції в списку, решта за «Показати всі N»
@@ -426,7 +426,7 @@ function allListMessage(list, isObjects, page) {
   return { text, rows };
 }
 
-async function handlePultCallback(userId, s, data, cqId) {
+async function handlePultCallback(userId, s, data, cqId, messageId) {
   const ack = (text) => answerCallbackQuery(s.token, cqId, text).catch(() => {});
   const parts = data.split(':');
   const action = parts[1];
@@ -464,7 +464,12 @@ async function handlePultCallback(userId, s, data, cqId) {
     return true;
   }
 
-  if (action === 'close') { await ack(); await clearWaiting(userId); return true; }
+  if (action === 'close') {
+    await clearWaiting(userId);
+    const gone = await removeMessage(s.token, s.chatId, messageId);
+    await ack(gone ? undefined : 'Не вдалося закрити, видали повідомлення вручну');
+    return true;
+  }
   if (TASK_ACTIONS.has(action)) return handleTaskAction(userId, s, action, parts, ack);
 
   if (action === 'ph') {

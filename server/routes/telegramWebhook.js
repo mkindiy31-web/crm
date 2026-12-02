@@ -1241,7 +1241,7 @@ router.post('/:userId', async (req, res) => {
         await sendTelegramMessage(s.token, s.chatId, `<i>${PAUSE_NOTE[0].toUpperCase() + PAUSE_NOTE.slice(1)}.</i>`).catch(() => {});
       }
       if ((cq.data || '').startsWith('p:')) {
-        pult.handlePultCallback(userId, s, cq.data, cq.id)
+        pult.handlePultCallback(userId, s, cq.data, cq.id, cq.message?.message_id)
           .catch(err => console.error('handlePultCallback error:', err));
         return;
       }
