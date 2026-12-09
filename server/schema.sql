@@ -66,6 +66,9 @@ CREATE TABLE IF NOT EXISTS catalog_items (
 );
 CREATE INDEX IF NOT EXISTS idx_catalog_price ON catalog_items(price_num);
 CREATE INDEX IF NOT EXISTS idx_catalog_archived ON catalog_items(archived_at);
+-- Коли колеги отримали звістку про новий обʼєкт (objectNews.js); окремою колонкою,
+-- бо збереження з форми срм переписує data цілком.
+ALTER TABLE catalog_items ADD COLUMN IF NOT EXISTS announced_at TIMESTAMPTZ;
 
 -- Personal to-do list per manager/admin — not tied to a client, for things
 -- like "renew license", "call landlord about parking" etc. Separate from the

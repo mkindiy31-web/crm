@@ -4361,6 +4361,7 @@ function renderCatalogDetail() {
 
       <div style="display:flex;flex-wrap:wrap;gap:10px;">
         <button class="btn btn-primary" onclick="shareCatalogItem('${o.id}')">${ic('link')}Поділитися посиланням</button>
+        ${photos.length ? `<button class="btn btn-ghost" onclick="downloadCatalogPhotos('${o.id}', this)">${ic('download')}Завантажити фото · ${photos.length}</button>` : ''}
         ${/^https?:\/\//.test(o.siteLink || '') ? `<a class="btn btn-ghost" style="text-decoration:none;" href="${escHtml(o.siteLink).replace(/"/g, '&quot;')}" target="_blank" rel="noopener">Відкрити на сайті ↗</a>` : ''}
         ${editable ? `
           <button class="btn btn-ghost" onclick="openCatalogModal('${o.id}')">${ic('pencil')}Редагувати</button>
@@ -4379,6 +4380,31 @@ function setCatalogDetailPhoto(i) {
     el.style.borderColor = idx === i ? 'var(--accent-b)' : 'transparent';
     el.style.opacity = idx === i ? '1' : '0.6';
   });
+}
+
+// Фото обʼєкта одним архівом, і свого, і чужого (Назар 09.12.2026). Збирає сервер:
+// фото лежать на сайті, а браузеру чужий домен віддати їх файлом не дозволить.
+async function downloadCatalogPhotos(id, btn) {
+  const label = btn ? btn.innerHTML : '';
+  if (btn) { btn.disabled = true; btn.innerHTML = `${ic('download')}Збираю фото…`; }
+  try {
+    const res = await fetch(`/api/catalog/${id}/photos.zip`);
+    if (!res.ok) { const d = await res.json().catch(() => ({})); throw new Error(d.error || 'Не вдалося зібрати фото'); }
+    const blob = await res.blob();
+    const m = /filename\*=UTF-8''([^;]+)/.exec(res.headers.get('Content-Disposition') || '');
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = m ? decodeURIComponent(m[1]) : `photos-${id}.zip`;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+    const n = Number(res.headers.get('X-Photos-Count')) || 0;
+    const failed = Number(res.headers.get('X-Photos-Failed')) || 0;
+    toast(`Завантажено фото: ${n}` + (failed ? `, не вдалося: ${failed}` : ''), 5000);
+  } catch (err) {
+    toast(err.message || 'Не вдалося зібрати фото', 6000);
+  } finally {
+    if (btn) { btn.disabled = false; btn.innerHTML = label; }
+  }
 }
 
 function shareCatalogItem(id) {

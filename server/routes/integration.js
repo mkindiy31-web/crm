@@ -1,5 +1,6 @@
 const express = require('express');
 const { pool } = require('../db');
+const objectNews = require('../objectNews');
 const { requireIntegrationKey } = require('../integrationAuth');
 const { siteToCrm } = require('../fieldMap');
 const { normalizePhone } = require('../phone');
@@ -76,6 +77,7 @@ router.post('/catalog', async (req, res) => {
   );
 
   res.json({ ok: true, duplicate: false, created: rows[0].created, id: item.id });
+  objectNews.afterSave(item.id);
 });
 
 // A request from the site's form. It lands belonging to nobody and goes out to

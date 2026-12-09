@@ -386,7 +386,8 @@ async function saveObject(row, data) {
     [data, isNaN(price) ? null : price, row.id]
   );
   // Той самий шлях, що й зі срм: інакше ціна в чаті розійдеться з сайтом.
-  siteSync.pushListing(row.id, data).catch(err => console.error('pult: site push failed:', err));
+  siteSync.pushListing(row.id, data).catch(err => console.error('pult: site push failed:', err))
+    .then(() => require('./objectNews').afterSave(row.id));
 }
 
 async function draftCount(userId) {
@@ -571,6 +572,16 @@ async function handlePultCallback(userId, s, data, cqId, messageId) {
       return true;
     }
     await sendTelegramKeyboard(s.token, s.chatId, clientCardText(row, today), clientCardRows(row, today));
+    return true;
+  }
+
+  // «Усі фото · N» зі звістки про новий обʼєкт: будь-якому менеджеру, обʼєкт не обовʼязково свій.
+  // Не 'fa': це вже «Додати до обʼєкта» в діях з фото.
+  if (action === 'fv' && id) {
+    const row = await objectCard(id);
+    if (!row || row.archived_at) { await ack('Обʼєкт уже прибрали з каталогу'); return true; }
+    await ack('Надсилаю фото');
+    await require('./objectNews').sendAllPhotos(s, row);
     return true;
   }
 
@@ -1290,6 +1301,7 @@ async function sitePhrase(rowId, data) {
     console.error('pult: site push failed:', err);
     return { ok: false };
   });
+  require('./objectNews').afterSave(rowId);
   if (res.ok) return 'На сайті оновив.';
   if (res.skipped) return 'Канал до сайту ще не налаштований.';
   if (res.noPhotos) return '';
@@ -1490,6 +1502,7 @@ async function appendPhotos(userId, s, row, fileIds) {
     console.error('pult: site push failed:', err);
     return { ok: false };
   });
+  require('./objectNews').afterSave(row.id);
   const fresh = (await objectCard(row.id)) || { ...row, data };
   const where = res.ok
     ? 'Обʼєкт пішов на сайт.'

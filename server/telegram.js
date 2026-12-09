@@ -53,6 +53,24 @@ async function sendTelegramDocument(token, chatId, filename, buffer, caption) {
   }
 }
 
+// Альбом до 10 фото одним повідомленням; підпис стоїть під першим (Telegram малює його
+// під альбомом). Кнопок альбом не має: так влаштовано sendMediaGroup.
+async function sendTelegramAlbum(token, chatId, buffers, caption) {
+  if (!token || !chatId || !buffers || !buffers.length) return false;
+  try {
+    const form = new FormData();
+    form.append('chat_id', String(chatId));
+    const media = buffers.map((b, i) => ({ type: 'photo', media: `attach://p${i}`,
+      ...(i === 0 && caption ? { caption: String(caption).slice(0, 1000), parse_mode: 'HTML' } : {}) }));
+    form.append('media', JSON.stringify(media));
+    buffers.forEach((b, i) => form.append(`p${i}`, new Blob([b], { type: 'image/jpeg' }), `foto${i + 1}.jpg`));
+    const r = await fetch(`${API}/bot${token}/sendMediaGroup`, { method: 'POST', body: form });
+    return r.ok;
+  } catch {
+    return false;
+  }
+}
+
 // Картинка з підписом і кнопками: аркуш фото обʼєкта з номерами (16.11.2026).
 async function sendTelegramPhoto(token, chatId, buffer, caption, rows) {
   if (!token || !chatId || !buffer) return false;
@@ -602,6 +620,7 @@ module.exports = {
   crmLink,
   sendTelegramDocument,
   sendTelegramPhoto,
+  sendTelegramAlbum,
   sendTelegramMessage,
   sendTelegramKeyboard, removeMessage, editMessage,
   answerCallbackQuery,

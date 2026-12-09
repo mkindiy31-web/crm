@@ -64,4 +64,4 @@ async function photoSheet(photos, page = 0) {
     .composite(layers).jpeg({ quality: 82 }).toBuffer();
 }
 
-module.exports = { photoSheet, PER_SHEET };
+module.exports = { photoSheet, photoBuffer, PER_SHEET };

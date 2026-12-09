@@ -1,6 +1,7 @@
 const express = require('express');
 const { pool } = require('../db');
 const siteSync = require('../siteSync');
+const objectNews = require('../objectNews');
 const automations = require('../automations');
 
 const router = express.Router();
@@ -83,7 +84,9 @@ router.post('/', async (req, res) => {
   res.status(201).json({ ...data, createdById: req.user.id });
   // The site is told after the answer goes out: a slow or sleeping site must
   // never hold up the save the manager just made.
-  siteSync.pushListing(item.id, data).catch(err => console.error('siteSync push failed:', err));
+  // Звістка колегам після сайту: тоді в ній уже є кнопка «На сайті».
+  siteSync.pushListing(item.id, data).catch(err => console.error('siteSync push failed:', err))
+    .then(() => objectNews.afterSave(item.id));
 });
 
 router.put('/:id', async (req, res) => {
@@ -103,7 +106,23 @@ router.put('/:id', async (req, res) => {
     [data, priceNum(item.price), req.params.id]
   );
   res.json({ ...data, createdById: rows[0].created_by });
-  siteSync.pushListing(req.params.id, data).catch(err => console.error('siteSync push failed:', err));
+  siteSync.pushListing(req.params.id, data).catch(err => console.error('siteSync push failed:', err))
+    .then(() => objectNews.afterSave(req.params.id));
+});
+
+// Фото обʼєкта одним архівом для будь-якого менеджера: свій чи чужий обʼєкт, бачать його всі
+// (Назар 09.12.2026: «викачати фото з чужих обʼєктів з срм»).
+router.get('/:id/photos.zip', async (req, res) => {
+  const { rows } = await pool.query('SELECT id, data FROM catalog_items WHERE id = $1', [req.params.id]);
+  if (!rows.length) return res.status(404).json({ error: "Об'єкт не знайдено" });
+  if (!(rows[0].data.photos || []).length) return res.status(404).json({ error: 'У обʼєкта немає фото' });
+  const z = await objectNews.photosZip(rows[0]);
+  if (!z.zip) return res.status(502).json({ error: 'Фото з сайту зараз не завантажуються, спробуйте за кілька хвилин' });
+  res.set('Content-Type', 'application/zip');
+  res.set('Content-Disposition', `attachment; filename="photos-${String(rows[0].id).replace(/[^\w-]/g, '')}.zip"; filename*=UTF-8''${encodeURIComponent(z.name)}`);
+  res.set('X-Photos-Count', String(z.count));
+  res.set('X-Photos-Failed', String(z.failed));
+  res.send(z.zip);
 });
 
 router.delete('/:id', async (req, res) => {

@@ -12,6 +12,7 @@ const { pool } = require('../db');
 const { sendTelegramMessage, sendTelegramKeyboard, getFilePath, downloadFileAsBase64 } = require('../telegram');
 const { dropDraft, saveDraft } = require('./objectDialog');
 const siteSync = require('../siteSync');
+const objectNews = require('../objectNews');
 const { roomsLabel } = require('../cardFormat');
 
 function priceNum(price) {
@@ -120,6 +121,7 @@ async function publishDraft(userId, s, draft) {
     console.error('publishDraft: site push failed:', err);
     return { ok: false };
   });
+  objectNews.afterSave(id);
 
   const where = onSite.ok
     ? 'Обʼєкт на сайті і в срм.'
