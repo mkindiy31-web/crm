@@ -4242,17 +4242,13 @@ function ic(name, cls = 'ic') {
   return `<svg class="${cls}"><use href="#i-${name}"/></svg>`;
 }
 
-// Catalog is a shared agency inventory — any authenticated manager or admin
-// can edit/delete any item, not just whoever added it. "Відповідальний"
-// stays purely informational (who originally added it).
+// Каталог бачать усі, а змінювати й видаляти обʼєкт може лише той, хто його завів,
+// або адмін; сервер перевіряє те саме (Марко 01.12 і 09.12.2026).
 function canEditCatalogItem(o) {
-  return !!currentUser;
-}
-
-// Видалити може лише той, хто завів обʼєкт, або адмін; сервер перевіряє те саме
-// (Марко 01.12.2026: менеджери видаляли обʼєкти одне одного).
-function canDeleteCatalogItem(o) {
   return !!currentUser && (currentUser.role === 'admin' || (o && o.createdById === currentUser.id));
+}
+function canDeleteCatalogItem(o) {
+  return canEditCatalogItem(o);
 }
 
 function renderCatalogCard(o) {
