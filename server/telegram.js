@@ -97,6 +97,13 @@ async function callBot(token, method, body) {
   }
 }
 
+// Гортання списку міняє те саме повідомлення, а не додає нове.
+function editMessage(token, chatId, messageId, text, rows) {
+  if (!token || !chatId || !messageId) return Promise.resolve(false);
+  return callBot(token, 'editMessageText', { chat_id: chatId, message_id: messageId, text, parse_mode: 'HTML',
+    reply_markup: { inline_keyboard: rows } });
+}
+
 // «Закрити» і «Приховати»: повідомлення зникає з чату. Старше за 48 годин Telegram
 // видаляти не дає, тоді знімаються кнопки, щоб натиск завжди було видно.
 // Подвійний дотик ділить одну відповідь: другий не скаже «не вдалося» про вже закрите.
@@ -596,7 +603,7 @@ module.exports = {
   sendTelegramDocument,
   sendTelegramPhoto,
   sendTelegramMessage,
-  sendTelegramKeyboard, removeMessage,
+  sendTelegramKeyboard, removeMessage, editMessage,
   answerCallbackQuery,
   checkAndNotifyAll,
   checkAndSendDailyDigest,

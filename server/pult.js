@@ -11,7 +11,7 @@ const { STAGES, DEAL_STAGE_ID, commissionOf } = require('./stages');
 const { addHistory, appendNote, stageLabel, dateUA, timeUA, objectStatusLabel, roomsLabel, areaLabel, genitiveName, firstNameOf, isFemaleName, accusativeFirst, phoneLabel } = require('./cardFormat');
 const { normalizePhone } = require('./phone');
 const siteSync = require('./siteSync');
-const { sendTelegramMessage, sendTelegramKeyboard, sendTelegramPhoto, removeMessage, answerCallbackQuery, taskWord, crmLink, taskWhenWord } = require('./telegram');
+const { sendTelegramMessage, sendTelegramKeyboard, sendTelegramPhoto, removeMessage, editMessage, answerCallbackQuery, taskWord, crmLink, taskWhenWord } = require('./telegram');
 const crypto = require('crypto');
 
 const SHOWN = 3;            // три позиції в списку, решта за «Показати всі N»
@@ -47,8 +47,16 @@ async function myObjects(userId) {
      ORDER BY updated_at DESC`,
     [userId]
   );
-  const forSale = rows.filter(r => (r.data.status || 'available') === 'available').length;
-  return { total: rows.length, forSale, items: rows };
+  // Зняте й продане живе в архіві, а не серед того, що продається (Марко 09.12.2026).
+  const items = rows.filter(r => !isArchived(r));
+  const archive = rows.filter(isArchived);
+  const forSale = items.filter(r => (r.data.status || 'available') === 'available').length;
+  return { total: items.length, forSale, items, archive };
+}
+
+const ARCHIVE_STATUSES = new Set(['withdrawn', 'sold']);
+function isArchived(row) {
+  return ARCHIVE_STATUSES.has((row.data || {}).status);
 }
 
 // Строк «без руху» той самий, що в нагадуванні й у срм: з автоматики «Обʼєкт без руху».
@@ -92,10 +100,17 @@ function objectsText(list) {
 }
 
 // Кнопка обʼєкта несе площу й ціну: дві «Квартира, Центр» інакше однакові.
-function objectButton(row) {
+// Довша за ширину телефона коротшає назвою, ціна лишається видна.
+// Площа в кнопці цілим числом: так «Квартира, Озеро» не ріжеться, точна є в картці.
+// Обʼєкт уміщає на два знаки більше за клієнта: його кнопка без імені й задачі.
+const OBJECT_FITS = 40;
+function objectButton(row, note = '') {
   const o = objectLine(row);
-  const text = [o.head, areaLabel((row.data || {}).area), o.price].filter(Boolean).join(' · ');
-  return { text, callback_data: `p:o:${row.id}` };
+  const raw = (row.data || {}).area;
+  const n = parseFloat(String(raw == null ? '' : raw).replace(',', '.'));
+  const area = areaLabel(Number.isFinite(n) && n > 0 ? Math.round(n) : raw);
+  const end = [note ? '' : area, o.price, note].filter(Boolean).map(x => ` · ${x}`).join('');
+  return { text: shortName(o.head, Math.max(NAME_MIN, OBJECT_FITS - end.length)) + end, callback_data: `p:o:${row.id}` };
 }
 
 function objectsRows(list) {
@@ -155,7 +170,9 @@ function objectCardRows(row) {
   const crm = crmLink('obyekt', row.id);
   if (crm) links.push({ text: 'У срм', url: crm });
   if (links.length) rows.push(links);
-  rows.push([{ text: 'Назад до списку', callback_data: 'p:o' }]);
+  rows.push([isArchived(row)
+    ? { text: 'Назад до архіву', callback_data: 'p:oa' }
+    : { text: 'Назад до списку', callback_data: 'p:o' }]);
   return rows;
 }
 
@@ -383,8 +400,60 @@ async function showObjects(userId, s, note = '') {
   await refreshStaleTerm();
   const list = await myObjects(userId);
   list.drafts = await draftCount(userId);
-  const text = objectsText(list) + (note ? `\n<i>${esc(note)}</i>` : '');
-  return sendTelegramKeyboard(s.token, s.chatId, text, objectsRows(list));
+  const m = objectsListMessage(list, 0, false);
+  return sendTelegramKeyboard(s.token, s.chatId, m.text + (note ? `\n<i>${esc(note)}</i>` : ''), m.rows);
+}
+
+// «Мої обʼєкти» одним повідомленням: усе, що в продажу й у резерві, кнопками;
+// зняте й продане в «Архіві» (аркуш obyekty-arkhiv-bot, апрув 09.12.2026).
+// Гортання й перехід між списком і архівом міняють те саме повідомлення.
+function objectsListMessage(list, page, inArchive) {
+  const items = inArchive ? list.archive || [] : list.items;
+  const word = n => forms(n, 'обʼєкт', 'обʼєкти', 'обʼєктів');
+  const close = { text: 'Закрити', callback_data: 'p:close' };
+  const archived = (list.archive || []).length;
+  const note = r => {
+    const st = (r.data || {}).status || 'available';
+    return st === 'reserved' || st === 'sold' ? objectStatusLabel(st).toLowerCase() : '';
+  };
+  const kind = inArchive ? 'oa' : 'o-all';
+  const pages = Math.max(1, Math.ceil(items.length / ALL_PAGE));
+  const p = Math.min(Math.max(0, page || 0), pages - 1);
+  const from = p * ALL_PAGE;
+  const rows = items.slice(from, from + ALL_PAGE).map(r => [objectButton(r, note(r))]);
+  const left = items.length - from - ALL_PAGE;
+  const nav = [];
+  if (p > 0) nav.push({ text: '‹ Назад', callback_data: `p:${kind}:${p - 1}` });
+  if (left > 0) nav.push({ text: `Ще ${left} ${word(left)} ›`, callback_data: `p:${kind}:${p + 1}` });
+  if (nav.length) rows.push(nav);
+
+  if (inArchive) {
+    rows.push([{ text: '‹ Мої обʼєкти', callback_data: 'p:o-all:0' }, close]);
+    const text = items.length
+      ? `<b>Архів, ${items.length} ${word(items.length)}</b>\n<i>зняті з продажу і продані, тисни на обʼєкт, щоб повернути його в продаж</i>`
+      : 'Архів порожній. Сюди йдуть обʼєкти, зняті з продажу і продані.';
+    return { text, rows };
+  }
+
+  const extra = [];
+  if (archived) extra.push({ text: `Архів · ${archived}`, callback_data: 'p:oa:0' });
+  if (list.drafts) extra.push({ text: `Чернетки · ${list.drafts}`, callback_data: 'o:drafts' });
+  if (extra.length) rows.push(extra);
+  // Синя кнопка (style Bot API 9.4) це головна дія екрана; старий клієнт Telegram
+  // поле пропускає і малює звичайну.
+  rows.push([{ text: 'Додати обʼєкт', callback_data: 'o:start', style: 'primary' }, close]);
+
+  const inArch = archived ? `, ${archived} в архіві` : '';
+  let text;
+  if (items.length) {
+    const stale = items.filter(r => (((r.data || {}).status || 'available') === 'available')
+      && daysSince(r.updated_at) !== null && daysSince(r.updated_at) >= staleTerm).length;
+    text = `<b>${items.length} ${word(items.length)} у продажу</b>${inArch}\n<i>тисни на обʼєкт, щоб відкрити картку</i>`
+      + (stale ? `\nБез руху понад ${staleTerm} дн.: ${stale}, онови ціну чи статус` : '');
+  } else {
+    text = archived ? `У продажу зараз нічого${inArch}` : 'Обʼєктів за тобою поки немає. Тисни «Додати обʼєкт», щоб завести перший.';
+  }
+  return { text, rows };
 }
 
 async function showClients(userId, s, note = '') {
@@ -393,37 +462,87 @@ async function showClients(userId, s, note = '') {
   return sendTelegramKeyboard(s.token, s.chatId, text, clientsRows(list));
 }
 
-// Повний список сторінками, з кнопками-номерами під ним: дотик відкриває
-// картку (Марко 01.12.2026: восьмого клієнта з текстового списку не відкрити).
+// Повний список (екран 02.12.2026): кожен клієнт кнопкою «імʼя · тип · коли», той
+// самий рядок, що в «Задачах на день», обʼєкт кнопкою з площею і ціною. До двадцяти
+// одним повідомленням, довший гортається в ньому ж.
 const ALL_PAGE = 20;
-function allListMessage(list, isObjects, page) {
-  const pages = Math.max(1, Math.ceil(list.items.length / ALL_PAGE));
+// Стільки знаків видно на кнопці на всю ширину телефона (скрін Марка 02.12.2026).
+// Довше Telegram обрізає, і зникла б дата, тому скорочується імʼя, а не вона.
+const BUTTON_FITS = 36;
+const NAME_MIN = 12;
+
+function shortName(name, max) {
+  const n = String(name).replace(/\s+/g, ' ').trim();
+  return n.length > max ? n.slice(0, max - 1).trimEnd() + '…' : n;
+}
+
+// Найближча відкрита задача за датою і часом; прострочена та, чий час уже минув.
+// Час пишеться лише в сьогоднішніх: далі досить дня, а точний час є в картці.
+function soonest(c, now) {
+  const at = t => `${t.date} ${t.time || '99:99'}`;
+  const t = (c.tasks || []).filter(x => !x.done && x.date).sort((a, b) => at(a).localeCompare(at(b)))[0];
+  if (!t) return null;
+  const today = t.date === now.date;
+  const late = t.date < now.date || (today && !!t.time && t.time < now.time);
+  const day = today && t.time ? t.time : taskWhenWord(t.date, now.date);
+  return { late, at: at(t), type: taskWord(t.type).toLowerCase(), when: late ? `прострочено ${day}` : day };
+}
+
+// Двох клієнтів з однаковим імʼям розрізняє бюджет, а без нього кінець номера.
+function twinMark(c) {
+  const budget = parseFloat(c.budgetMax || c.budgetMin);
+  if (budget >= 1000) return `, до ${Math.round(budget / 1000)} тис`;
+  const digits = String(c.phone || '').replace(/\D/g, '');
+  return digits.length >= 4 ? `, …${digits.slice(-4)}` : '';
+}
+
+function clientButtons(items, now) {
+  const full = c => String(c.name || c.phone || 'Клієнт').replace(/\s+/g, ' ').trim();
+  const seen = {};
+  for (const r of items) { const k = full(r.data || {}).toLowerCase(); seen[k] = (seen[k] || 0) + 1; }
+  return items.map(r => {
+    const c = r.data || {};
+    const task = soonest(c, now);
+    const twin = seen[full(c).toLowerCase()] > 1 ? twinMark(c) : '';
+    const end = !task ? ' · без задачі' : task.late || twin ? ` · ${task.when}` : ` · ${task.type} · ${task.when}`;
+    const name = shortName(full(c), Math.max(NAME_MIN, BUTTON_FITS - twin.length - end.length));
+    return { at: task ? task.at : '9999', late: !!(task && task.late),
+      button: { text: name + twin + end, callback_data: `p:c:${r.id}` } };
+  }).sort((a, b) => a.at.localeCompare(b.at));
+}
+
+function allListMessage(list, isObjects, page, now = kyivNow()) {
+  if (isObjects) return objectsListMessage(list, page, false);
+  const total = list.items.length;
+  const close = [{ text: 'Закрити', callback_data: 'p:close' }];
+  if (!total) return { text: isObjects ? 'Обʼєктів за тобою поки немає.' : 'Клієнтів за тобою поки немає.', rows: [close] };
+  const word = n => isObjects ? forms(n, 'обʼєкт', 'обʼєкти', 'обʼєктів') : forms(n, 'клієнт', 'клієнти', 'клієнтів');
+  let buttons; let tail;
+  if (isObjects) {
+    buttons = list.items.map(r => {
+      const free = ((r.data || {}).status || 'available') === 'available';
+      return objectButton(r, free ? '' : objectStatusLabel(r.data.status).toLowerCase());
+    });
+    const free = list.items.filter(r => ((r.data || {}).status || 'available') === 'available').length;
+    tail = free === total ? (total > 1 ? ', усі вільні' : ', вільний') : `, вільно ${free}`;
+  } else {
+    const all = clientButtons(list.items, now);
+    buttons = all.map(x => x.button);
+    const late = all.filter(x => x.late).length;
+    tail = late ? `, прострочено ${late}` : '';
+  }
+  const pages = Math.ceil(total / ALL_PAGE);
   const p = Math.min(Math.max(0, page || 0), pages - 1);
   const from = p * ALL_PAGE;
-  const part = list.items.slice(from, from + ALL_PAGE);
-  const lines = part.map((r, k) => {
-    const n = from + k + 1;
-    if (isObjects) {
-      const o = objectLine(r);
-      return `${n}. ${o.head} ${o.price}, ${o.status}`;
-    }
-    const c = clientLine(r, list.today);
-    return `${n}. ${c.name}${c.want ? ' (' + c.want + ')' : ''} ${c.task ? c.task.type + ', ' + c.task.when : c.stage}`;
-  });
-  if (!lines.length) return { text: 'Порожньо', rows: [[{ text: 'Закрити', callback_data: 'p:close' }]] };
-  const text = esc(lines.join('\n')) + `\n<i>тисни номер, щоб відкрити ${isObjects ? 'обʼєкт' : 'картку'}</i>`;
-  const rows = [];
-  for (let k = 0; k < part.length; k += 5) {
-    rows.push(part.slice(k, k + 5).map((r, j) => ({
-      text: String(from + k + j + 1), callback_data: `p:${isObjects ? 'o' : 'c'}:${r.id}` })));
-  }
-  const nav = [];
+  const rows = buttons.slice(from, from + ALL_PAGE).map(b => [b]);
   const kind = isObjects ? 'o-all' : 'c-all';
-  if (p > 0) nav.push({ text: `‹ ${from - ALL_PAGE + 1}-${from}`, callback_data: `p:${kind}:${p - 1}` });
-  if (p < pages - 1) nav.push({ text: `${from + ALL_PAGE + 1}-${Math.min(list.items.length, from + 2 * ALL_PAGE)} ›`, callback_data: `p:${kind}:${p + 1}` });
+  const left = total - from - ALL_PAGE;
+  const nav = [];
+  if (p > 0) nav.push({ text: '‹ Назад', callback_data: `p:${kind}:${p - 1}` });
+  if (left > 0) nav.push({ text: `Ще ${left} ${word(left)} ›`, callback_data: `p:${kind}:${p + 1}` });
   if (nav.length) rows.push(nav);
-  rows.push([{ text: 'Закрити', callback_data: 'p:close' }]);
-  return { text, rows };
+  rows.push(close);
+  return { text: `<b>${total} ${word(total)}</b>${tail}\n<i>тисни на ${isObjects ? 'обʼєкт' : 'клієнта'}, щоб відкрити картку</i>`, rows };
 }
 
 async function handlePultCallback(userId, s, data, cqId, messageId) {
@@ -455,11 +574,15 @@ async function handlePultCallback(userId, s, data, cqId, messageId) {
     return true;
   }
 
-  if (action === 'o-all' || action === 'c-all') {
+  if (action === 'o-all' || action === 'c-all' || action === 'oa') {
     await ack();
-    const isObjects = action === 'o-all';
+    const isObjects = action !== 'c-all';
     const list = isObjects ? await myObjects(userId) : await myClients(userId);
-    const m = allListMessage(list, isObjects, parseInt(id, 10) || 0);
+    if (isObjects) { await refreshStaleTerm(); list.drafts = await draftCount(userId); }
+    const m = isObjects ? objectsListMessage(list, parseInt(id, 10) || 0, action === 'oa')
+      : allListMessage(list, false, parseInt(id, 10) || 0);
+    // Номер сторінки є лише в кнопок гортання: вони міняють те саме повідомлення.
+    if (id && messageId && await editMessage(s.token, s.chatId, messageId, m.text, m.rows)) return true;
     await sendTelegramKeyboard(s.token, s.chatId, m.text, m.rows);
     return true;
   }
@@ -1595,7 +1718,7 @@ module.exports = {
   mayTouchObject, parseWhen, pastReason, dativeName, kyivNow,
   SHOWN, STALE_DAYS,
   money, daysSince, esc,
-  myObjects, objectLine, objectsText, objectsRows, allListMessage, objectButton, objectCard, objectCardText, objectCardRows,
+  myObjects, objectLine, objectsText, objectsRows, allListMessage, objectsListMessage, isArchived, objectButton, objectCard, objectCardText, objectCardRows,
   myClients, clientLine, clientsText, clientsRows, clientCard, clientCardText, clientCardRows,
   nextTask, matchFor,
   setWaiting, getWaiting, clearWaiting, refreshStaleTerm,
