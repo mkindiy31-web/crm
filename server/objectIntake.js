@@ -148,19 +148,38 @@ function parseSpecs(text) {
   else if (/€|євро|eur/iu.test(src)) out.currency = 'EUR';
   else out.currency = 'USD';
 
-  // Price: the largest number left, with "тис"/"k" multiplying by a thousand.
-  let best = null;
-  const priceRx = new RegExp(BOUND_L + '(\\d{1,3}(?:[ \\u00a0]\\d{3})+|\\d+(?:[.,]\\d{1,2})?)\\s*(тис\\p{L}*|k|к\\.?)?', 'giu');
-  let m;
-  while ((m = priceRx.exec(rest)) !== null) {
-    let value = num(String(m[1]).replace(/[  ]/g, ''));
-    if (value === null) continue;
-    if (m[2]) value *= 1000;
-    if (best === null || value > best) best = value;
-  }
-  if (best !== null) out.price = String(best);
+  const price = parsePrice(rest, out.currency);
+  if (price !== null) out.price = String(price);
 
   return out;
+}
+
+// Ціна з рядка людини: найбільше число. Трійки цифр розділяє пробіл, крапка чи кома
+// («166 000», «166.000», «1,250,000»), дріб має один-два знаки («55.5 тис»). «тис» і «к»
+// множать на тисячу, «млн» на мільйон, але лише коли виходить реальна ціна: за прикладом
+// «55 тисяч» менеджер пише і «166000 тисяч», і колеги отримали звістку з 166 000 000 $
+// (Urban 12.12.2026). Стеля з запасом над найдорожчим обʼєктом бази.
+const PRICE_CEIL = { USD: 30e6, EUR: 30e6, UAH: 1.2e9 };
+const GROUPED = '\\d{1,3}(?:[ \\u00a0.,]\\d{3})+(?![.,]?\\d)';
+const PRICE_RX = new RegExp(BOUND_L
+  + '(' + GROUPED + '|\\d+(?:[.,]\\d{1,2})?)'
+  + '\\s*(млн\\p{L}*|мільйон\\p{L}*|m(?![\\p{L}\\d])|тис\\p{L}*|(?:k|к)\\.?(?![\\p{L}\\d]))?', 'giu');
+
+function parsePrice(text, currency = 'USD') {
+  const ceil = PRICE_CEIL[currency] || PRICE_CEIL.USD;
+  const rx = new RegExp(PRICE_RX.source, PRICE_RX.flags);
+  let best = null;
+  let m;
+  while ((m = rx.exec(String(text || ''))) !== null) {
+    const raw = String(m[1]);
+    let value = new RegExp('^' + GROUPED + '$', 'u').test(raw) ? Number(raw.replace(/\D/g, '')) : num(raw);
+    if (value === null || !isFinite(value)) continue;
+    const unit = (m[2] || '').toLowerCase();
+    const mult = /^(млн|мільйон|m)/u.test(unit) ? 1e6 : unit ? 1e3 : 1;
+    if (mult > 1 && value * mult <= ceil) value = Math.round(value * mult);
+    if (best === null || value > best) best = value;
+  }
+  return best;
 }
 
 // "Оксана Дмитришин 0671234567" in any order; either part may be missing.
@@ -226,6 +245,7 @@ module.exports = {
   addPhotos,
   applyChoice,
   parseSpecs,
+  parsePrice,
   parseOwner,
   missingRequired,
 };

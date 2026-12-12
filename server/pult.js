@@ -1542,15 +1542,16 @@ async function handlePultText(userId, s, text) {
   }
 
   if (state.waiting === 'price') {
-    const n = parseFloat(String(text).replace(/[^\d.]/g, ''));
-    if (!isFinite(n) || n <= 0) {
+    const row = await objectCard(state.target);
+    const d = (row && row.data) || {};
+    // Той самий розбір, що й у новому обʼєкті: «84 тис» це 84000, «166.000» це 166000.
+    const n = require('./objectIntake').parsePrice(text, d.currency);
+    if (!isFinite(n) || !(n > 0)) {
       await sendTelegramMessage(s.token, s.chatId, 'Не побачив числа. Напиши нову ціну, наприклад 84500.');
       return true;
     }
-    const row = await objectCard(state.target);
     const deny = await mayTouchObject(userId, role, row);
     if (deny) { await clearWaiting(userId); await sendTelegramMessage(s.token, s.chatId, deny); return true; }
-    const d = row.data || {};
     const was = d.price;
     await saveObject(row, { ...d, price: String(n) });
     await clearWaiting(userId);
