@@ -8,7 +8,7 @@ const auto = require('./automations');
 const siteSync = require('./siteSync');
 const { photoBuffer } = require('./photoSheet');
 const { roomsLabel, areaLabel, phoneLabel } = require('./cardFormat');
-const { sendTelegramPhoto, sendTelegramKeyboard, sendTelegramAlbum, sendTelegramMessage, crmLink } = require('./telegram');
+const { sendTelegramPhoto, sendTelegramKeyboard, sendTelegramAlbum, sendTelegramMessage, editBotMessage, crmLink } = require('./telegram');
 
 const KEY = 'new-object-news';
 // Обʼєкти, заведені до запуску звістки, її не дають: про них колеги вже знають із групи.
@@ -126,17 +126,83 @@ async function announce(id) {
   let sent = 0;
   for (const m of list) {
     const s = m.tg_settings || {};
-    const ok = (main && await sendTelegramPhoto(s.token, s.chatId, main, text, rows))
-      || await sendTelegramKeyboard(s.token, s.chatId, text, rows);
-    if (ok) sent++;
+    let kind = 'photo';
+    let ok = main && await sendTelegramPhoto(s.token, s.chatId, main, text, rows);
+    if (!ok) { kind = 'text'; ok = await sendTelegramKeyboard(s.token, s.chatId, text, rows); }
+    if (!ok) continue;
+    sent++;
+    if (Number.isInteger(ok)) await remember(row, m.id, s.chatId, ok, kind).catch(err => console.error('objectNews remember:', err.message));
   }
   await auto.logRun(pool, KEY, { sent, skipped: list.length - sent, detail: { id } }).catch(() => {});
   return { sent, recipients: list.length };
 }
 
+// Ціна, з якою звістка пішла, так, як її бачить колега: «166 000 $». Порівнюється
+// показане, бо «166,000» і «166 500» як числа з рядка розібрати однаково не вдасться.
+function priceKey(d) {
+  return String(money((d || {}).price, (d || {}).currency) || '');
+}
+
+async function remember(row, userId, chatId, messageId, kind) {
+  await pool.query(
+    `INSERT INTO object_news_messages (item_id, user_id, chat_id, message_id, kind, price_key)
+     VALUES ($1,$2,$3,$4,$5,$6)`, [row.id, userId, String(chatId), messageId, kind, priceKey(row.data)]);
+}
+
+// Ціну обʼєкта змінили: звістка в кожного колеги дістає поточний підпис і ті самі кнопки
+// (без reply_markup Telegram їх знімає). Запис забирає сам UPDATE за старою ціною, тож два
+// збереження поспіль не міняють повідомлення двічі. Колега неактивний, відʼєднав бот чи
+// видалив повідомлення: нова ціна йому не йде, запис стирається. Збій мережі: стара ціна
+// повертається в запис, і наступне збереження спробує ще раз.
+async function refreshPrice(id) {
+  if (!(await auto.isEnabled(pool, KEY))) return null;
+  const { rows: [row] } = await pool.query('SELECT id, created_by, data FROM catalog_items WHERE id = $1', [id]);
+  if (!row) return null;
+  const key = priceKey(row.data);
+  const { rows: stale } = await pool.query(
+    `SELECT n.id, n.chat_id, n.message_id, n.kind, n.price_key, u.tg_settings,
+            (u.active = true AND u.tg_settings->>'enabled' = 'true' AND coalesce(u.tg_settings->>'token', '') != ''
+             AND u.tg_settings->>'chatId' = n.chat_id AND NOT (u.username = ANY($3::text[]))) AS may
+     FROM object_news_messages n JOIN users u ON u.id = n.user_id
+     WHERE n.item_id = $1 AND n.price_key IS DISTINCT FROM $2`, [id, key, SKIP_USERNAMES]);
+  if (!stale.length) return { edited: 0, dropped: 0, retry: 0 };
+  const { rows: who } = await pool.query('SELECT display_name, phone FROM users WHERE id = $1', [row.created_by]);
+  const text = newsText(row, who[0]);
+  const markup = { inline_keyboard: newsRows(row) };
+  const out = { edited: 0, dropped: 0, retry: 0 };
+  for (const n of stale) {
+    if (!n.may) { await pool.query('DELETE FROM object_news_messages WHERE id = $1', [n.id]); out.dropped++; continue; }
+    const { rowCount } = await pool.query(
+      'UPDATE object_news_messages SET price_key = $2, edited_at = now() WHERE id = $1 AND price_key = $3', [n.id, key, n.price_key]);
+    if (!rowCount) continue; // інше збереження вже взялося
+    const s = n.tg_settings || {};
+    const body = { chat_id: n.chat_id, message_id: Number(n.message_id), parse_mode: 'HTML', reply_markup: markup };
+    const res = n.kind === 'photo'
+      ? await editBotMessage(s.token, 'editMessageCaption', { ...body, caption: text.slice(0, 1000) })
+      : await editBotMessage(s.token, 'editMessageText', { ...body, text });
+    if (res === 'ok' || res === 'same') out.edited++;
+    else if (res === 'gone') { await pool.query('DELETE FROM object_news_messages WHERE id = $1', [n.id]); out.dropped++; }
+    else {
+      await pool.query('UPDATE object_news_messages SET price_key = $2 WHERE id = $1 AND price_key = $3', [n.id, n.price_key, key]);
+      out.retry++;
+    }
+  }
+  await auto.logRun(pool, KEY, { sent: out.edited, skipped: out.dropped + out.retry, detail: { id, priceFix: out } }).catch(() => {});
+  return out;
+}
+
+// «Закрити» у звістці: повідомлення прибрано, міняти його вже не треба (старше 48 годин
+// Telegram лише знімає кнопки, і виправлення повернуло б їх у закриту звістку).
+function forget(chatId, messageId) {
+  return pool.query('DELETE FROM object_news_messages WHERE chat_id = $1 AND message_id = $2', [String(chatId), messageId])
+    .catch(err => console.error('objectNews forget:', err.message));
+}
+
 // Викликається після кожного збереження обʼєкта; помилка звістки збереження не ламає.
-function afterSave(id) {
-  return announce(id).catch(err => { console.error('objectNews failed:', err.message); return null; });
+async function afterSave(id) {
+  const res = await announce(id).catch(err => { console.error('objectNews failed:', err.message); return null; });
+  await refreshPrice(id).catch(err => console.error('objectNews price fix failed:', err.message));
+  return res;
 }
 
 // «Усі фото · N»: альбоми по 10, одиночне фото окремо (альбом з одного Telegram не бере).
@@ -183,4 +249,4 @@ async function photosZip(row) {
   return { name: `${base}.zip`, zip: ok.length ? zipStore(ok) : null, count: ok.length, failed: photos.length - ok.length };
 }
 
-module.exports = { afterSave, announce, sendAllPhotos, photosZip, newsText, newsRows, firstLine, NEWS_SINCE, KEY };
+module.exports = { afterSave, announce, refreshPrice, forget, priceKey, sendAllPhotos, photosZip, newsText, newsRows, firstLine, NEWS_SINCE, KEY };

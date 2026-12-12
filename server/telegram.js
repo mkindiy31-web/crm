@@ -81,7 +81,7 @@ async function sendTelegramPhoto(token, chatId, buffer, caption, rows) {
     if (rows) form.append('reply_markup', JSON.stringify({ inline_keyboard: rows }));
     form.append('photo', new Blob([buffer], { type: 'image/jpeg' }), 'foto.jpg');
     const r = await fetch(`${API}/bot${token}/sendPhoto`, { method: 'POST', body: form });
-    return r.ok;
+    return sentId(r);
   } catch {
     return false;
   }
@@ -98,9 +98,36 @@ async function sendTelegramKeyboard(token, chatId, text, rows) {
         reply_markup: { inline_keyboard: rows },
       }),
     });
-    return r.ok;
+    return sentId(r);
   } catch {
     return false;
+  }
+}
+
+// Номер надісланого повідомлення, щоб потім його змінити (звістка колегам, objectNews.js).
+// Для решти викликів це те саме «так»: номер завжди більший за нуль.
+async function sentId(r) {
+  if (!r.ok) return false;
+  const body = await r.json().catch(() => null);
+  const id = body && body.result && body.result.message_id;
+  return Number.isInteger(id) && id > 0 ? id : true;
+}
+
+// Зміна повідомлення з причиною відмови: «gone» означає, що міняти вже нічого
+// (видалено, бот заблоковано, чат інший), «same» що текст той самий.
+async function editBotMessage(token, method, body) {
+  try {
+    const r = await fetch(`${API}/bot${token}/${method}`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    });
+    if (r.ok) return 'ok';
+    const why = String(((await r.json().catch(() => null)) || {}).description || '');
+    if (/not modified/i.test(why)) return 'same';
+    // 400, 401, 403, 404 не минають самі (видалено, заблоковано, чат чи бот інший): повтор нічого не дасть.
+    if ([400, 401, 403, 404].includes(r.status)) return 'gone';
+    return 'retry';
+  } catch {
+    return 'retry';
   }
 }
 
@@ -622,7 +649,7 @@ module.exports = {
   sendTelegramPhoto,
   sendTelegramAlbum,
   sendTelegramMessage,
-  sendTelegramKeyboard, removeMessage, editMessage,
+  sendTelegramKeyboard, removeMessage, editMessage, editBotMessage,
   answerCallbackQuery,
   checkAndNotifyAll,
   checkAndSendDailyDigest,

@@ -601,6 +601,7 @@ async function handlePultCallback(userId, s, data, cqId, messageId) {
   if (action === 'close') {
     await clearWaiting(userId);
     const gone = await removeMessage(s.token, s.chatId, messageId);
+    if (gone && messageId) await require('./objectNews').forget(s.chatId, messageId);
     await ack(gone ? undefined : 'Не вдалося закрити, видали повідомлення вручну');
     return true;
   }

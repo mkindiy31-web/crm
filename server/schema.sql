@@ -69,6 +69,21 @@ CREATE INDEX IF NOT EXISTS idx_catalog_archived ON catalog_items(archived_at);
 -- Коли колеги отримали звістку про новий обʼєкт (objectNews.js); окремою колонкою,
 -- бо збереження з форми срм переписує data цілком.
 ALTER TABLE catalog_items ADD COLUMN IF NOT EXISTS announced_at TIMESTAMPTZ;
+-- Надіслані звістки: чат, номер і ціна, з якою пішли. Ціну міняли, тоді бот міняє
+-- підпис у кожного колеги (Назар 12.12.2026: «Хай бот зберігає звістки і виправляє ціну в них»).
+CREATE TABLE IF NOT EXISTS object_news_messages (
+  id SERIAL PRIMARY KEY,
+  item_id TEXT NOT NULL REFERENCES catalog_items(id) ON DELETE CASCADE,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  chat_id TEXT NOT NULL,
+  message_id BIGINT NOT NULL,
+  kind TEXT NOT NULL,
+  price_key TEXT NOT NULL,
+  sent_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  edited_at TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS idx_news_msg_item ON object_news_messages(item_id);
+CREATE INDEX IF NOT EXISTS idx_news_msg_chat ON object_news_messages(chat_id, message_id);
 
 -- Personal to-do list per manager/admin — not tied to a client, for things
 -- like "renew license", "call landlord about parking" etc. Separate from the
