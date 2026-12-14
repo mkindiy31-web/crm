@@ -115,6 +115,40 @@ function siteLinkOf(crmId, data) {
   return String(process.env.SITE_URL).replace(/\/+$/, '') + '/?p=' + id;
 }
 
+// Картка менеджера на сайті. Номер питається в сайту один раз і лежить у users:
+// картка обʼєкта не чекає на сайт. Сайт не знає такого менеджера або не відповів:
+// null, і СРМ питає знову не раніше, ніж за 10 хвилин чи за хвилину.
+const AGENT_RETRY_MS = 10 * 60000;
+const AGENT_DOWN_MS = 60000;
+const AGENT_TIMEOUT_MS = 3000;
+const agentAsked = new Map();
+async function agentIdOf(user) {
+  const { rows } = await pool.query('SELECT site_agent_id FROM users WHERE id = $1', [user.id]);
+  if (rows[0] && rows[0].site_agent_id) return rows[0].site_agent_id;
+  if (!siteConfigured() || Date.now() < (agentAsked.get(user.id) || 0)) return null;
+  agentAsked.set(user.id, Date.now() + AGENT_RETRY_MS);
+  const res = await postToSite({ login: user.username }, 'agent', AGENT_TIMEOUT_MS);
+  if (!res.ok) { agentAsked.set(user.id, Date.now() + AGENT_DOWN_MS); return null; }
+  if (!(res.id > 0)) return null;
+  await pool.query('UPDATE users SET site_agent_id = $1 WHERE id = $2', [res.id, user.id]);
+  return res.id;
+}
+
+// На старті сервера, щоб кнопка була вже в першій відкритій картці.
+async function learnAgents() {
+  const { rows } = await pool.query('SELECT id, username FROM users WHERE active = true AND site_agent_id IS NULL');
+  for (const u of rows) await agentIdOf(u).catch(() => null);
+}
+
+// Те саме посилання, що дає кнопка на сторінці обʼєкта на сайті: сторінка з карткою
+// того, хто його скопіював.
+function shareLinkOf(siteLink, agentId) {
+  if (!siteLink || !agentId) return '';
+  const url = new URL(siteLink);
+  url.searchParams.set('agent', String(agentId));
+  return url.toString();
+}
+
 // Called right after a listing changes in the CRM. Never throws: a site that is
 // down must not fail the save that just happened here.
 // ── фото ───────────────────────────────────────────────────────────────────
@@ -287,4 +321,4 @@ async function drain(limit = 20) {
   return { sent, pending, failed };
 }
 
-module.exports = { pushListing, withdrawListing, waitsForPhotos, drain, toSitePayload, siteIdOf, siteLinkOf, siteConfigured, syncPhotos, storedPhotosToSiteUrls, isDataPhoto, BACKOFF };
+module.exports = { pushListing, withdrawListing, waitsForPhotos, drain, toSitePayload, siteIdOf, siteLinkOf, agentIdOf, learnAgents, shareLinkOf, siteConfigured, syncPhotos, storedPhotosToSiteUrls, isDataPhoto, BACKOFF };

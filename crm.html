@@ -4360,7 +4360,8 @@ function renderCatalogDetail() {
       </div>
 
       <div style="display:flex;flex-wrap:wrap;gap:10px;">
-        <button class="btn btn-primary" onclick="shareCatalogItem('${o.id}')">${ic('link')}Поділитися посиланням</button>
+        ${o.siteShareLink ? `<button class="btn btn-primary" onclick="copySiteShareLink()">${ic('link')}Скопіювати з моїми даними</button>` : ''}
+        <button class="btn ${o.siteShareLink ? 'btn-ghost' : 'btn-primary'}" onclick="shareCatalogItem('${o.id}')">${ic('link')}Поділитися посиланням</button>
         ${photos.length ? `<button class="btn btn-ghost" onclick="downloadCatalogPhotos('${o.id}', this)">${ic('download')}Завантажити фото · ${photos.length}</button>` : ''}
         ${/^https?:\/\//.test(o.siteLink || '') ? `<a class="btn btn-ghost" style="text-decoration:none;" href="${escHtml(o.siteLink).replace(/"/g, '&quot;')}" target="_blank" rel="noopener">Відкрити на сайті ↗</a>` : ''}
         ${editable ? `
@@ -4404,6 +4405,20 @@ async function downloadCatalogPhotos(id, btn) {
     toast(err.message || 'Не вдалося зібрати фото', 6000);
   } finally {
     if (btn) { btn.disabled = false; btn.innerHTML = label; }
+  }
+}
+
+// Сторінка обʼєкта на сайті з карткою того, хто натиснув, як кнопка на самому сайті
+// (Марко 14.12.2026).
+function copySiteShareLink() {
+  const url = _catalogDetailItem && _catalogDetailItem.siteShareLink;
+  if (!url) return;
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(url)
+      .then(() => toast('Посилання на сайт із вашими даними скопійовано', 5000))
+      .catch(() => prompt('Скопіюйте посилання:', url));
+  } else {
+    prompt('Скопіюйте посилання:', url);
   }
 }
 

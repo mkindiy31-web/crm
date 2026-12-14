@@ -9,6 +9,8 @@ CREATE TABLE IF NOT EXISTS users (
 );
 ALTER TABLE users ADD COLUMN IF NOT EXISTS tg_settings JSONB NOT NULL DEFAULT '{}'::jsonb;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS phone TEXT;
+-- Номер картки менеджера на сайті: посилання «Скопіювати з моїми даними» несе ?agent=<номер>.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS site_agent_id INTEGER;
 
 CREATE TABLE IF NOT EXISTS clients (
   id TEXT NOT NULL,

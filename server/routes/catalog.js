@@ -68,7 +68,9 @@ router.get('/:id', async (req, res) => {
     [req.params.id]
   );
   if (!rows.length) return res.status(404).json({ error: "Об'єкт не знайдено" });
-  res.json(toItem(rows[0]));
+  const item = toItem(rows[0]);
+  const agentId = item.siteLink ? await siteSync.agentIdOf(req.user).catch(() => null) : null;
+  res.json({ ...item, siteShareLink: siteSync.shareLinkOf(item.siteLink, agentId) });
 });
 
 router.post('/', async (req, res) => {
@@ -96,6 +98,7 @@ router.put('/:id', async (req, res) => {
 
   const item = { ...(req.body || {}) };
   delete item.siteLink;
+  delete item.siteShareLink; // своє в кожного менеджера, у даних не живе
   delete item.staleDays; // рахується з updated_at при видачі, у даних не живе
   // Форма шле лише свої поля. Решта (номер і адреса на сайті, вкладення фото,
   // стан і призначення з бота) лишається: без неї зміна в срм створювала на

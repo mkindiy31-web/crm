@@ -101,6 +101,7 @@ async function start() {
   await initSchema();
   await seedAdmin();
   app.listen(PORT, () => console.log(`CRM server listening on port ${PORT}`));
+  siteSync.learnAgents().catch(err => console.error('learnAgents failed:', err.message));
 
   // Every timed job goes through auto.run: it honours the switch in the
   // `automations` table and writes the run log. Nothing is scheduled twice —
