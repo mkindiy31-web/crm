@@ -49,6 +49,14 @@ async function managerByAuthor(name) {
   return rows.length === 1 ? rows[0].id : null;
 }
 
+async function crmObjectOf(crmId, postId) {
+  const id = String(crmId || '').trim();
+  if (!id || /^site-/.test(id) || !Number(postId)) return null;
+  const { rows } = await pool.query(
+    "SELECT id FROM catalog_items WHERE id = $1 AND data->>'siteId' = $2", [id, String(Number(postId))]);
+  return rows[0] ? rows[0].id : null;
+}
+
 router.post('/catalog', async (req, res) => {
   const body = req.body || {};
   const eventId = String(body.event_id || '').trim();
@@ -57,10 +65,17 @@ router.post('/catalog', async (req, res) => {
   const { item, errors } = siteToCrm(body.post_id, body.fields);
   if (errors.length) return res.status(400).json({ error: 'Не вистачає полів', fields: errors });
 
+  // Обʼєкт, створений у СРМ, сайт впізнає за своїм номером запису: зміна на сайті лягає в
+  // той самий обʼєкт, а не заводить дубль «site-N» (14.12.2026). Чужий чи незнайомий crm_id
+  // нічого не міняє: номер запису мусить збігатись.
+  const own = await crmObjectOf(body.fields && body.fields.crm_id, body.post_id);
+  if (own) item.id = own;
+
   const fresh = await claimEvent(eventId, 'site', 'catalog_upsert');
   if (!fresh) return res.json({ ok: true, duplicate: true, id: item.id });
 
-  const data = { ...item, createdByName: 'Сайт', createdAt: new Date().toISOString() };
+  const data = own ? { ...item } : { ...item, createdByName: 'Сайт', createdAt: new Date().toISOString() };
+  if (own) delete data.sitePostId; // походження лишається своє: номер запису вже в siteId
   // Обʼєкт сайту належить тому, хто на сайті його автор: інакше він нічий, і
   // менеджер не бачить свого обʼєкта в боті й не може змінити ціну.
   const owner = await managerByAuthor(body.fields && body.fields.author_name);
