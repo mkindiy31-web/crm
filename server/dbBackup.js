@@ -17,7 +17,12 @@ const TABLES = [
   'login_attempts',
   'plan_settings', 'plan_actions', 'content_ideas', 'plan_tasks',
   'deal_reports', 'deal_report_skip',
+  'object_news_messages',
 ];
+
+// Таблиці, яких у давніших файлах бекапу ще немає: такий файл і далі відновлюється,
+// ці таблиці лишаються порожніми.
+const ADDED_LATER = ['object_news_messages'];
 
 // Сесії свідомо не бекапляться: відновлення бази не має повертати чужі входи,
 // і найгірше, що станеться, це повторний вхід у кабінет.
@@ -114,7 +119,7 @@ async function checkAndSendBackup(pool, now) {
 // максимум вставленого, інакше наступний запис конфліктує з відновленим id.
 async function restore(pool, data, { quiet = false } = {}) {
   if (!data || data.format !== 'urban-crm-backup') throw new Error('Це не бекап СРМ');
-  const missing = TABLES.filter(t => !(t in (data.tables || {})));
+  const missing = TABLES.filter(t => !(t in (data.tables || {})) && !ADDED_LATER.includes(t));
   if (missing.length) throw new Error(`У бекапі немає таблиць: ${missing.join(', ')}`);
 
   // Лічильник зводиться лише там, де id справді SERIAL: у clients, owners і
