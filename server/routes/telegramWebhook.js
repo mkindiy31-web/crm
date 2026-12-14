@@ -571,7 +571,7 @@ async function checkAndRemindPendingIntakes(pool) {
   return { sent, skipped };
 }
 
-async function processBatch(userId, fileIds) {
+async function processBatch(userId, fileIds, whenEmpty = null) {
   const { rows } = await pool.query(
     'SELECT id, display_name, tg_settings FROM users WHERE id = $1 AND active = true',
     [userId]
@@ -592,7 +592,8 @@ async function processBatch(userId, fileIds) {
     const buyers = mergeBuyersByPhone(await extractBuyers(images));
 
     if (!buyers.length) {
-      await sendTelegramMessage(s.token, s.chatId, '🤔 Не вдалося розпізнати покупців на скріншотах. Спробуйте надіслати чіткіші фото переписки.');
+      if (whenEmpty && await whenEmpty(s)) return;
+      await sendTelegramMessage(s.token, s.chatId, objectDialog.NO_BUYERS);
       return;
     }
 
@@ -1161,7 +1162,8 @@ function scheduleFlush(key, userId, settings) {
         await objectDialog.handlePhotos(userId, settings, entry.fileIds.slice(0, objectIntake.MAX_OBJECT_PHOTOS));
         return;
       }
-      await processBatch(userId, entry.fileIds.slice(0, MAX_PHOTOS));
+      await processBatch(userId, entry.fileIds.slice(0, MAX_PHOTOS),
+        () => objectDialog.offerLatePhotos(userId, settings, entry.fileIds.slice(0, objectIntake.MAX_OBJECT_PHOTOS)));
     } catch (err) {
       console.error('photo batch error:', err);
     }

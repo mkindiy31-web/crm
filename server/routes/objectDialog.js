@@ -46,6 +46,8 @@ const CHOICES = {
 // as on the approved screen.
 const DISTRICTS_SHOWN = 6;
 
+const NO_BUYERS = '🤔 Не вдалося розпізнати покупців на скріншотах. Спробуйте надіслати чіткіші фото переписки.';
+
 // The counter covers the seven answered steps, not photos and not the owner
 // (kroky-obyekta-bot.html, затверджено 30.11.2026).
 const COUNTED = ['title', 'type', 'purpose', 'district', 'condition', 'specs', 'description'];
@@ -178,8 +180,62 @@ async function resumeDraft(s, userId, id) {
   const data = { ...(d.item_data || {}) };
   const step = oi.STEPS.includes(data._resume) ? data._resume : 'confirm';
   delete data._resume;
+  delete data._late;
   await saveDraft(d.id, data, step, null);
   return prompt(s, { ...d, item_data: data, step, edit_field: null }, `Продовжую «${esc(draftName(d))}».\n\n`);
+}
+
+// Фото, що прийшло, коли обʼєкт уже ліг у чернетки (14.12.2026: «Додати обʼєкт»
+// о 13:44, фото о 16:50), і покупців на ньому не знайдено: бот питає, чи це фото
+// обʼєкта, а не радить чіткіший скріншот. Сам не додає: 01.12 скрін клієнта вже
+// лягав у фото обʼєкта. Фото чекають відповіді в самій чернетці, ключ `_late`.
+const LATE_HOURS = 24;
+
+async function offerLatePhotos(userId, s, fileIds) {
+  if (await getDraft(userId)) return false;
+  const d = (await pausedDrafts(userId))[0];
+  if (!d || Date.now() - new Date(d.updated_at).getTime() > LATE_HOURS * 3600000) return false;
+  const data = d.item_data || {};
+  const late = [...new Set([...(data._late || []), ...fileIds])];
+  // updated_at не чіпаємо: відлік доби йде від роботи з обʼєктом, а не від фото.
+  await pool.query('UPDATE pending_objects SET item_data = $1 WHERE id = $2', [{ ...data, _late: late }, d.id]);
+  const what = late.length === 1 ? 'це фото' : `ці ${late.length} фото`;
+  const where = data.title ? `«${esc(shorten(data.title, 40))}»` : 'недоробленого обʼєкта';
+  await sendTelegramKeyboard(s.token, s.chatId, `Додати ${what} до ${where}?`, [
+    [{ text: 'Додати до обʼєкта', callback_data: `o:la:${d.id}` }],
+    [{ text: late.length === 1 ? 'Це скріншот клієнта' : 'Це скріншоти клієнта', callback_data: `o:ls:${d.id}` }],
+  ]);
+  return true;
+}
+
+// Забирає фото, що чекали, одним запитом: другий натиск тієї самої кнопки
+// отримує порожньо і нічого не додає вдруге.
+async function takeLate(userId, id) {
+  const { rows } = await pool.query(
+    `WITH was AS (SELECT id, item_data FROM pending_objects
+       WHERE id = $1 AND user_id = $2 AND step = 'draft' AND item_data ? '_late' FOR UPDATE)
+     UPDATE pending_objects p SET item_data = p.item_data - '_late' FROM was
+     WHERE p.id = was.id RETURNING p.*, was.item_data->'_late' AS late`, [id, userId]);
+  return rows[0] || null;
+}
+
+async function addLatePhotos(userId, s, id) {
+  const d = await takeLate(userId, id);
+  if (!d) {
+    return sendTelegramMessage(s.token, s.chatId, 'Ці фото вже не чекають. Кинь їх ще раз.');
+  }
+  const active = await getDraft(userId);
+  if (active) await pauseDraft(active);
+  const data = { ...d.item_data };
+  const step = oi.STEPS.includes(data._resume) ? data._resume : 'confirm';
+  delete data._resume;
+  await saveDraft(d.id, data, step, null);
+  if (step === 'photos' || step === 'morePhotos') return handlePhotos(userId, s, d.late);
+  // Обʼєкт зупинився далі за фото: фото дописуються, і бот повторює питання кроку.
+  const r = oi.addPhotos(data, d.late);
+  const tail = r.dropped ? ` Більше ${oi.MAX_OBJECT_PHOTOS} не беру, ${r.dropped} не прийняв.` : '';
+  await saveDraft(d.id, r.data, step, null);
+  return prompt(s, { ...d, item_data: r.data, step, edit_field: null }, `Дописав до пачки, тепер ${r.total} фото.${tail}\n\n`);
 }
 
 async function createDraft(userId) {
@@ -493,6 +549,12 @@ async function handleCallback(userId, s, data, cqId, note = '') {
   }
   if (action === 'drafts') { await ack(); await showDrafts(s, userId); return true; }
   if (action === 'rs') { await ack(); await resumeDraft(s, userId, arg); return true; }
+  if (action === 'la') { await ack(); await addLatePhotos(userId, s, arg); return true; }
+  if (action === 'ls') {
+    await ack();
+    if (await takeLate(userId, arg)) await sendTelegramMessage(s.token, s.chatId, NO_BUYERS);
+    return true;
+  }
   if (action === 'fresh') {
     await ack();
     const active = await getDraft(userId);
@@ -631,7 +693,7 @@ async function handleCallback(userId, s, data, cqId, note = '') {
   return true;
 }
 
-module.exports = {
+module.exports = { offerLatePhotos, NO_BUYERS,
   CHOICES,
   COUNTED,
   QUESTION,
